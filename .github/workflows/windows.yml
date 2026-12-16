@@ -26,11 +26,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: PDFium für Tests laden
+      - name: PDFium und OCR-Modelle für Tests laden
         run: python3 scripts/fetch_assets.py --platform linux
       - name: Kern testen
         env:
           SCHWEST_PDFIUM_DIR: ${{ github.workspace }}/src-tauri/resources
+          SCHWEST_OCR_DIR: ${{ github.workspace }}/src-tauri/resources/ocr
         run: cargo test -p schwest-core
 
   build:

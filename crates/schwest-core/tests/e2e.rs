@@ -67,4 +67,32 @@ fn end_to_end() {
     std::fs::write(&file, bytes).unwrap();
     let doc = pages::open(&pdfium, &file).unwrap();
     assert!(doc.pages().get(0).unwrap().text().unwrap().all().contains("Grüße Welt"));
+
+    // Echte OCR, wenn die Modelle vorhanden sind (SCHWEST_OCR_DIR).
+    if let Some(models) = std::env::var_os("SCHWEST_OCR_DIR") {
+        let ocr = Ocr::load(Path::new(&models)).unwrap();
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/umlaute.pdf");
+        let doc = pages::open(&pdfium, &source).unwrap();
+        let page = doc.pages().get(0).unwrap();
+        let image = pages::render(&page, 3.0).unwrap();
+        let rows = ocr.lines(&image, 3.0, &Vec::new()).unwrap();
+        let text: Vec<String> = rows.iter().map(|r| r[0].text.clone()).collect();
+        eprintln!("OCR: {text:?}");
+        let all = text.join("\n");
+        // Bekannte Grenze von ocrs: Umlaute und ß werden als „?“ erkannt (siehe docs/TECHSTACK.md).
+        for expected in ["M?ller", "wohnt", "Geboren", "1984", "beispiel"] {
+            assert!(all.contains(expected), "OCR erkennt {expected:?} nicht: {all}");
+        }
+        // Scan-Pfad: Bild-PDF ohne Textebene wird über OCR geschwärzt.
+        let scan = out.path().join("scan.pdf");
+        let mut pdf = schwest_core::pdfout::ImagePdf::new(Vec::new()).unwrap();
+        pdf.add(&image.rgb, image.width, image.height, 400.0, 200.0, &[]).unwrap();
+        std::fs::write(&scan, pdf.finish().unwrap()).unwrap();
+        let o = redact(&pdfium, &ocr, &Fixed(vec![]), &scan, out.path(), &Options { extra_terms: vec![], searchable: true }, &Cancel::default(), &mut |_, _, _| {}).unwrap();
+        assert!(o.areas >= 2, "{o:?}");
+        let doc = pages::open(&pdfium, &o.output).unwrap();
+        let text = doc.pages().get(0).unwrap().text().unwrap().all();
+        assert!(!text.contains("1984") && !text.contains("beispiel"), "geschwärzter Text noch durchsuchbar: {text}");
+        assert!(text.contains("wohnt"), "durchsuchbare Ebene fehlt: {text}");
+    }
 }

@@ -30,6 +30,7 @@ Erwartete Größe des Installers: grob 35 bis 45 MB statt 126 MB (App, PDFium, l
 
 ## Offene Punkte
 
-- **OCR-Qualität**: `ocrs` ist leichtgewichtig, aber jünger als RapidOCR. Bitte mit echten deutschen Scans (Umlaute, kleine Schrift) prüfen. Falls die Qualität nicht reicht, ist PaddleOCR über `ort` der Plan B. Er kostet etwa 15 MB mehr, weil die ONNX Runtime dazukommt. Die OCR-Anbindung sitzt hinter `ocr.rs` und ist austauschbar.
-- **Nicht in dieser Umgebung geprüft**: der Windows-Build, der Start von `llama-server.exe` und echte OCR (die Modelle sind hier nicht erreichbar). Geprüft sind Regeln, PDF-Ausgabe, PDFium-Rendering, Text-Schwärzung, Abbruch, Modell-Download und die Oberfläche im Browser.
+- **OCR-Qualität (geprüft, mit Einschränkung)**: Die OCR läuft im Test auf einer gerenderten Seite und schwärzt Scans korrekt. `ocrs` erkennt aber **Umlaute und ß nicht** und liefert ein „?“ (aus „Müller“ wird „M?ller“). Das Sprachmodell sieht denselben Text, die Schwärzung trifft deshalb trotzdem, aber die optionale Suchebene enthält „?“ statt Umlauten. Falls das nicht reicht, ist PaddleOCR über `ort` der Plan B. Er kostet etwa 15 MB mehr, weil die ONNX Runtime dazukommt. Die OCR-Anbindung sitzt hinter `ocr.rs` und ist austauschbar.
+- **Nicht in dieser Umgebung geprüft**: der Windows-Build, der Start von `llama-server.exe` und echte Gemma-Anfragen.
+- **Geprüft** sind Regeln, PDF-Ausgabe, PDFium-Rendering, OCR auf einer Scan-Seite, Text-Schwärzung, Abbruch, Modell-Download und die Oberfläche im Browser.
 - **Windows 10 ohne WebView2**: der Installer lädt es dabei einmalig nach (siehe `tauri.conf.json`).

@@ -81,5 +81,5 @@ if __name__ == "__main__":
     pdfium(platform)
     if platform == "win":
         llama()
-        ocr()
+    ocr()
     print("Fertig:", *sorted(str(p.relative_to(RES)) for p in RES.rglob("*") if p.is_file()), sep="\n  ")
