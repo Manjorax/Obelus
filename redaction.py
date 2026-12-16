@@ -284,12 +284,49 @@ class ImagePDF:
         self.stream.write(f"trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode())
 
 
+def add_searchable_text(path, page_info, ocr, cancelled, progress):
+    """Recognize only the redacted export and append invisible, searchable text."""
+    font = pdf.Font("helv")
+    has_text = False
+    with pdf.open(path) as output:
+        for index, (scale, masks) in enumerate(page_info):
+            if cancelled():
+                raise Cancelled()
+            progress(index + 1, len(page_info))
+            page = output[index]
+            pix = page.get_pixmap(matrix=pdf.Matrix(scale, scale), colorspace=pdf.csRGB, alpha=False)
+            image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            del pix
+            for (segment,) in ocr_lines(image, ocr, scale, ()):
+                box = segment.box & page.rect
+                if box.is_empty or any(box.intersects(mask) for mask in masks):
+                    continue
+                text = " ".join(segment.text.split())
+                if not text:
+                    continue
+                size = box.height / (font.ascender - font.descender)
+                baseline = pdf.Point(box.x0, box.y0 + font.ascender * size)
+                width = font.text_length(text, fontsize=size)
+                if width <= 0:
+                    continue
+                writer = pdf.TextWriter(page.rect)
+                writer.append(baseline, text, font=font, fontsize=size)
+                writer.write_text(page, render_mode=3, morph=(baseline, pdf.Matrix(box.width / width, 1)))
+                has_text = True
+        if cancelled():
+            raise Cancelled()
+        if has_text:
+            output.saveIncr()
+
+
 def redact(source, directory, detector, ocr, extra=(), cancelled=lambda: False,
-           progress=lambda page, total: None):
+           progress=lambda page, total: None, *, searchable=False,
+           ocr_progress=lambda page, total: None):
     temp_path = None
     target = None
     completed = False
     count = missed = unread = 0
+    page_info = []
     try:
         with pdf.open(source) as document:
             if not document.is_pdf or document.needs_pass or len(document) == 0:
@@ -317,12 +354,22 @@ def redact(source, directory, detector, ocr, extra=(), cancelled=lambda: False,
                     missed += unknown_native + unknown_scanned
                     count += len(boxes)
                     draw = ImageDraw.Draw(image)
+                    masks = []
                     for x0, y0, x1, y1 in boxes:
-                        draw.rectangle((math.floor(x0 * scale) - 4, math.floor(y0 * scale) - 4,
-                                        math.ceil(x1 * scale) + 4, math.ceil(y1 * scale) + 4),
-                                       fill=(0, 0, 0))
+                        left = math.floor(x0 * scale) - 4
+                        top = math.floor(y0 * scale) - 4
+                        right = math.ceil(x1 * scale) + 4
+                        bottom = math.ceil(y1 * scale) + 4
+                        draw.rectangle((left, top, right, bottom), fill=(0, 0, 0))
+                        if searchable:
+                            masks.append(pdf.Rect(left / scale, top / scale,
+                                                  (right + 1) / scale, (bottom + 1) / scale))
+                    if searchable:
+                        page_info.append((scale, masks))
                     output.add(image, width, height)
                 output.finish()
+        if searchable:
+            add_searchable_text(temp_path, page_info, ocr, cancelled, ocr_progress)
         if cancelled():
             raise Cancelled()
         for index in range(1, 10001):

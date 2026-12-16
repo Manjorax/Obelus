@@ -96,6 +96,30 @@ def run():
             assert max(pixels.pixel(60, 120)) < 30, pixels.pixel(60, 120)
             assert min(pixels.pixel(15, 100)) > 240
 
+        # Test a scanner-style PDF with no source text layer.
+        scan_source = Path(work) / "nur-bild.pdf"
+        with pdf.open() as image_only:
+            page = image_only.new_page(width=400, height=230)
+            page.insert_image(page.rect, pixmap=raster)
+            assert not page.get_text()
+            image_only.save(scan_source)
+        calls.clear()
+        stages = []
+        searchable, count, missed, unread = redact(
+            scan_source, work, detector, ocr, searchable=True,
+            ocr_progress=lambda page, total: stages.append((page, total)),
+        )
+        assert any("Ada Beispiel" in call for call in calls), calls
+        assert count >= 2 and not missed and not unread, (count, missed, unread)
+        assert stages == [(1, 1)]
+        with pdf.open(searchable) as output:
+            page = output[0]
+            text = page.get_text()
+            assert "Freigabe" in text, text
+            assert "Ada" not in text and "Beispiel" not in text and "example.org" not in text, text
+            assert page.search_for("Freigabe")
+            assert max(page.get_pixmap().pixel(145, 83)) < 30
+
         before = set(Path(work).iterdir())
         try:
             redact(source, work, detector, ocr, cancelled=lambda: True)
