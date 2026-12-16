@@ -1,13 +1,16 @@
 //! Kern von Schwest: Regeln, Modellanbindung, Rendering, OCR und PDF-Ausgabe.
 pub mod geom;
 pub mod llm;
+pub mod marks;
 pub mod ocr;
 pub mod pages;
+pub mod paint;
 pub mod pdfout;
 pub mod redact;
 pub mod rules;
 pub mod runtime;
 
+pub use pdfium_render::prelude::Pdfium;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, thiserror::Error)]

@@ -4,28 +4,26 @@
 
 **PDFs stapelweise schwärzen – lokal, dauerhaft und ohne Cloud-Zwang.**
 
-[![Windows EXE](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml/badge.svg)](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml)
+[![Windows-Installer](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml/badge.svg)](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml)
 [![Release](https://img.shields.io/github/v/release/Manjorax/Schwest?label=Release)](https://github.com/Manjorax/Schwest/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Manjorax/Schwest/total?label=Downloads)](https://github.com/Manjorax/Schwest/releases)
 [![Lizenz: kostenlos, kein Verkauf](https://img.shields.io/badge/Lizenz-kostenlos%2C%20kein%20Verkauf-blue)](LICENSE)
 ![Plattform: Windows 10/11 x64](https://img.shields.io/badge/Plattform-Windows%2010%2F11%20x64-0078D4)
 ![Verarbeitung: lokal](https://img.shields.io/badge/Verarbeitung-lokal-2ea44f)
 
-[**⬇ Schwest.exe herunterladen**](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest.exe)
+[**⬇ Schwest herunterladen (Windows)**](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe)
 
 </div>
 
-<!-- Screenshot einfügen: docs/screenshots/hauptfenster.png -->
-<!-- ![Schwest Hauptfenster](docs/screenshots/hauptfenster.png) -->
+![Schwest Startansicht](docs/screenshots/start.png)
 
-> **Screenshots folgen.** Ablageort: [`docs/screenshots/`](docs/screenshots/).
+_Vorschau der Oberfläche mit Beispieldaten._
 
 ## Inhalt
 
 - [Funktionen](#funktionen)
 - [Installation](#installation)
 - [Verwendung](#verwendung)
-- [Modellanbieter](#modellanbieter)
 - [Was die Ausgabe enthält](#was-die-ausgabe-enthält)
 - [Grenzen und Verantwortung](#grenzen-und-verantwortung)
 - [Mitmachen](#mitmachen)
@@ -36,51 +34,34 @@
 - **Stapelverarbeitung:** mehrere PDFs oder ganze Ordner in einem Durchgang.
 - **Text- und Scan-PDFs:** Dokumente mit Textebene ebenso wie Bild-PDFs aus dem Scanner. Die Schrifterkennung (OCR) läuft lokal.
 - **Erkennung sensibler Angaben:** ein Sprachmodell plus feste Regeln für bekannte Beschriftungen wie ID-, Registrierungs- und Vorgangsnummern. Eigene Begriffe lassen sich ergänzen.
+- **Prüfen vor dem Speichern:** In der Prüfansicht sehen Sie jede gefundene Stelle, können Treffer wieder entfernen und weitere per Klick auf ein Wort, Rechteck oder Suchbegriff ergänzen. Erst danach entsteht die neue PDF.
+- **Pseudonymisieren (optional):** Statt schwarzer Flächen setzt Schwest Platzhalter wie „Person 1“ ein. Gleiche Angaben bekommen in allen Dateien desselben Durchgangs denselben Platzhalter. Der Schalter steht in den Einstellungen und ist standardmäßig aus.
 - **Dauerhafte Schwärzung:** Die Ausgabe enthält nur neu erzeugte Seitenbilder. Der geschwärzte Inhalt ist nicht mehr im PDF enthalten.
 - **Lokal zuerst:** Nach dem einmaligen Modell-Download arbeitet Schwest offline.
 - **Originale bleiben unverändert:** Ergebnisse landen als `*_geschwaerzt.pdf` in einem eigenen Ausgabeordner.
 
 ## Installation
 
-1. [Schwest.exe herunterladen](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest.exe).
-2. Datei öffnen. Eine Installation ist nicht nötig.
+1. [Schwest-Setup.exe herunterladen](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe).
+2. Installer öffnen. Er richtet Schwest für den aktuellen Benutzer ein, Administratorrechte sind nicht nötig.
 
 **Voraussetzungen:** Windows 10 oder 11 (x64). Empfohlen sind 16 GB RAM. Eine dedizierte Grafikkarte wird nicht benötigt.
 
-Beim ersten Stapel lädt Schwest einmalig das Standardmodell **Gemma 3 4B IT** (Q4_K_M, etwa 2,5 GB) herunter und prüft die SHA-256-Summe. Dafür werden Internetzugang und freier Speicher benötigt. Das Modell liegt danach unter `%LOCALAPPDATA%\Schwest\Modelle`. Es unterliegt den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
+Schwest bringt alles Nötige mit, auch llama.cpp. Eine Einrichtung oder ein eigener Server ist nicht erforderlich. Beim ersten Stapel lädt Schwest einmalig das Standardmodell **Gemma 3 4B IT** (Q4_K_M, etwa 2,5 GB) herunter und prüft die SHA-256-Summe. Dafür werden Internetzugang und freier Speicher benötigt. Das Modell liegt danach unter `%LOCALAPPDATA%\Schwest\Modelle`. Es unterliegt den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
 
 ## Verwendung
 
-1. PDFs oder einen Ordner hinzufügen. Die Ordnerauswahl importiert PDFs direkt aus dem gewählten Ordner.
-2. Optional unter **Zusätzliche Begriffe** bekannte Namen und andere Werte, durch Kommas getrennt, ergänzen.
-3. **Stapel schwärzen** anklicken.
-4. Ergebnisse per Doppelklick öffnen und **vor der Weitergabe prüfen**.
-
-## Modellanbieter
-
-Standardmäßig nutzt Schwest das mitgelieferte, lokal laufende Modell. Unter **Modellanbieter** sind Alternativen wählbar.
-
-<details>
-<summary><strong>Ollama lokal</strong></summary>
-
-Das Dropdown **Lokales Modell** zeigt installierte Modelle an, wenn Ollama läuft. Über **Modelle aktualisieren** lässt sich die Liste neu einlesen. Das Feld ist frei editierbar, etwa für `ministral-3:3b`. Ohne Tag verwendet Ollama `:latest`. Schwest installiert Ollama nur, wenn diese Option gewählt wird und Ollama fehlt.
-
-</details>
-
-<details>
-<summary><strong>Eigener OpenAI-kompatibler Endpunkt</strong></summary>
-
-Eingegeben werden Basis-URL (z. B. `http://127.0.0.1:1234/v1`), Modellname und bei Bedarf ein API-Schlüssel. Schwest nutzt die Chat-Completions-API. Auch eine vollständige URL mit `/chat/completions` ist möglich. Der API-Schlüssel bleibt nur für die laufende Sitzung im Speicher. Für entfernte Server bitte HTTPS verwenden.
-
-**Datenschutz:** OCR bleibt lokal, aber Schwest sendet den erkannten Dokumenttext an den gewählten Endpunkt. Wähle für vertrauliche Dokumente einen Endpunkt, dem du vertraust.
-
-</details>
+1. PDFs oder einen Ordner auf das Fenster ziehen oder über **PDFs auswählen** bzw. **Ganzen Ordner auswählen** hinzufügen.
+2. Optional unter **Einstellungen → Zusätzlich schwärzen** bekannte Namen und andere Begriffe, durch Kommas getrennt, ergänzen.
+3. **Schwärzen** anklicken. Schwest sucht die Stellen und zeigt sie zur Prüfung an.
+4. Mit **Prüfen** Stellen entfernen oder ergänzen, dann **Schwärzen und speichern**. Mit **Speichern** übernehmen Sie alle gefundenen Stellen ohne Prüfung.
+5. Ergebnisse mit **Öffnen** ansehen und **vor der Weitergabe prüfen**.
 
 ## Was die Ausgabe enthält
 
 Schwest schwärzt erkannte Fundstellen dauerhaft in den Seitenbildern. Bei erkannten Stellen in Scans wird die jeweilige OCR-Zeile abgedeckt. Textschicht, Anhänge, Formulare, Links und Metadaten des Originals werden nicht übernommen.
 
-Mit **Geschwärzte PDFs durchsuchbar machen** erzeugt Schwest zusätzlich eine neue, unsichtbare Textebene. Sie wird ausschließlich aus der bereits geschwärzten Ausgabe erkannt. Zeilen, die eine Schwärzung berühren, werden vorsichtshalber ausgelassen. Das kostet etwas Zeit und läuft lokal.
+Mit **Ergebnis durchsuchbar machen** (in den Einstellungen) erzeugt Schwest zusätzlich eine neue, unsichtbare Textebene. Sie wird ausschließlich aus der bereits geschwärzten Ausgabe erkannt. Zeilen, die eine Schwärzung berühren, werden vorsichtshalber ausgelassen. Das kostet etwas Zeit und läuft lokal.
 
 ## Grenzen und Verantwortung
 
@@ -88,7 +69,7 @@ Mit **Geschwärzte PDFs durchsuchbar machen** erzeugt Schwest zusätzlich eine n
 > Die automatische Erkennung kann Inhalte übersehen oder zu viel schwärzen. Prüfe jedes Ergebnis, bevor du es weitergibst.
 
 - Schwierig sind Handschrift, schlecht lesbare Scans, kleine Schrift und ungewöhnliche Layouts.
-- Die Flächenzahl im Status zählt geschwärzte Bereiche, nicht sensible Angaben.
+- Die Zahl der geschwärzten Stellen zählt Flächen, nicht sensible Angaben.
 - Seiten ohne erkannten Text und Modellvorschläge ohne zuordenbare Fundstelle erscheinen im Status der jeweiligen Datei.
 - Passwortgeschützte PDFs werden übersprungen und als Fehler gemeldet.
 
@@ -100,7 +81,7 @@ Fehler melden, Ideen einbringen und Code beitragen ist willkommen. Siehe [CONTRI
 
 Schwest darf kostenlos genutzt, verändert und kostenlos weitergegeben werden, auch im beruflichen Einsatz. **Der Verkauf der App und veränderter Fassungen ist untersagt.** Der genaue Text steht in [LICENSE](LICENSE). Bibliotheken und Modelle behalten ihre [eigenen Lizenzbedingungen](THIRD_PARTY.md).
 
-Fassungen, die bereits unter der GNU AGPL v3 veröffentlicht wurden (bis einschließlich Quellstand `5ff3f43`), behalten die Rechte aus ihrer [damaligen Lizenz](licenses/legacy-AGPL-3.0.txt). Der aktuelle Download enthält PDFium anstelle der früheren AGPL-PDF-Bibliothek.
+Fassungen, die bereits unter der GNU AGPL v3 veröffentlicht wurden (bis einschließlich Quellstand `5ff3f43`), behalten die Rechte aus ihrer [damaligen Lizenz](licenses/legacy-AGPL-3.0.txt). Der aktuelle Installer enthält PDFium anstelle der früheren AGPL-PDF-Bibliothek.
 
 ## Technik
 

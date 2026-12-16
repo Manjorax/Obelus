@@ -1,4 +1,5 @@
 //! Anbindung des lokalen llama.cpp-Servers (OpenAI-kompatible Chat-Schnittstelle auf 127.0.0.1).
+use crate::marks::Kind;
 use crate::{Error, Result};
 use serde_json::{json, Value};
 use std::io::Read;
@@ -15,10 +16,19 @@ Kopiere jede Fundstelle exakt und wörtlich, ohne \
 zusätzliche Wörter oder Bezeichnungen. Antworte nur im vorgegebenen JSON-Format. \
 Verwende ein leeres Array, wenn keine dieser Angaben vorkommt.";
 
+/// Wörtliche Fundstelle mit Art.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub text: String,
+    pub kind: Kind,
+}
+
 /// Etwas, das Text prüft und wörtliche Fundstellen liefert.
 pub trait Detector {
-    fn detect(&self, text: &str) -> Result<Vec<String>>;
+    fn detect(&self, text: &str) -> Result<Vec<Finding>>;
 }
+
+const ART: [&str; 9] = ["person", "adresse", "datum", "telefon", "email", "bank", "nummer", "gesundheit", "sonstiges"];
 
 pub struct OpenAiEndpoint {
     base: String,
@@ -57,7 +67,7 @@ impl OpenAiEndpoint {
             "model": self.model,
             "stream": false,
             "messages": [
-                {"role": "system", "content": format!("{SYSTEM} Das Format lautet {{\"stellen\":[\"wörtliche Fundstelle\"]}}.")},
+                {"role": "system", "content": format!("{SYSTEM} Das Format lautet {{\"stellen\":[{{\"text\":\"wörtliche Fundstelle\",\"art\":\"person\"}}]}}. Mögliche Arten: person, adresse, datum, telefon, email, bank, nummer, gesundheit, sonstiges.")},
                 {"role": "user", "content": json!({"dokument": content}).to_string()},
             ],
         });
@@ -66,7 +76,10 @@ impl OpenAiEndpoint {
             body["max_tokens"] = json!(1100);
             body["response_format"] = json!({"type": "json_schema", "json_schema": {
                 "name": "redactions", "strict": true,
-                "schema": {"type": "object", "properties": {"stellen": {"type": "array", "items": {"type": "string"}}},
+                "schema": {"type": "object", "properties": {"stellen": {"type": "array", "items": {
+                               "type": "object",
+                               "properties": {"text": {"type": "string"}, "art": {"type": "string", "enum": ART}},
+                               "required": ["text", "art"], "additionalProperties": false}}},
                            "required": ["stellen"], "additionalProperties": false},
             }});
         }
@@ -75,7 +88,7 @@ impl OpenAiEndpoint {
 }
 
 /// Liest die Antwort einer Chat-Completions-Schnittstelle und liefert die Fundstellen.
-pub fn parse_reply(data: &Value) -> Result<Vec<String>> {
+pub fn parse_reply(data: &Value) -> Result<Vec<Finding>> {
     let bad = || Error::msg("Das Modell hat keine gültige Liste mit Fundstellen geliefert.");
     let choice = data.get("choices").and_then(|c| c.get(0)).ok_or_else(bad)?;
     if matches!(choice.get("finish_reason").and_then(Value::as_str), Some("length" | "content_filter")) {
@@ -89,12 +102,20 @@ pub fn parse_reply(data: &Value) -> Result<Vec<String>> {
     let items = parsed.get("stellen").and_then(Value::as_array).ok_or_else(bad)?;
     items
         .iter()
-        .map(|v| v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string).ok_or_else(bad))
+        .map(|v| match v {
+            // Alte Form: nur Text.
+            Value::String(t) if !t.trim().is_empty() => Ok(Finding { text: t.clone(), kind: Kind::Sonstiges }),
+            Value::Object(o) => {
+                let text = o.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).ok_or_else(bad)?;
+                Ok(Finding { text: text.to_string(), kind: Kind::from_model(o.get("art").and_then(Value::as_str).unwrap_or("")) })
+            }
+            _ => Err(bad()),
+        })
         .collect()
 }
 
 impl Detector for OpenAiEndpoint {
-    fn detect(&self, text: &str) -> Result<Vec<String>> {
+    fn detect(&self, text: &str) -> Result<Vec<Finding>> {
         let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(300)).build();
         let mut request = agent.post(&self.base).set("Accept", "application/json");
         if !self.key.is_empty() {
@@ -130,7 +151,9 @@ mod tests {
     #[test]
     fn parses_plain_and_fenced_replies() {
         let plain = json!({"choices": [{"message": {"content": "{\"stellen\":[\"Anna\"]}"}}]});
-        assert_eq!(parse_reply(&plain).unwrap(), vec!["Anna"]);
+        assert_eq!(parse_reply(&plain).unwrap(), vec![Finding { text: "Anna".into(), kind: Kind::Sonstiges }]);
+        let typed = json!({"choices": [{"message": {"content": "{\"stellen\":[{\"text\":\"Anna\",\"art\":\"person\"}]}"}}]});
+        assert_eq!(parse_reply(&typed).unwrap(), vec![Finding { text: "Anna".into(), kind: Kind::Person }]);
         let fenced = json!({"choices": [{"message": {"content": "```json\n{\"stellen\":[]}\n```"}}]});
         assert!(parse_reply(&fenced).unwrap().is_empty());
         let cut = json!({"choices": [{"finish_reason": "length", "message": {"content": "{}"}}]});

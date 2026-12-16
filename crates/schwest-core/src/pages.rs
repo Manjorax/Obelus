@@ -26,6 +26,55 @@ impl Image {
     }
 }
 
+impl Image {
+    pub fn fill(&mut self, left: i64, top: i64, right: i64, bottom: i64, color: [u8; 3]) {
+        let (l, r) = (left.clamp(0, self.width as i64 - 1) as usize, right.clamp(0, self.width as i64 - 1) as usize);
+        let (t, b) = (top.clamp(0, self.height as i64 - 1) as usize, bottom.clamp(0, self.height as i64 - 1) as usize);
+        if l > r || t > b {
+            return;
+        }
+        for y in t..=b {
+            for x in l..=r {
+                let i = (y * self.width as usize + x) * 3;
+                self.rgb[i..i + 3].copy_from_slice(&color);
+            }
+        }
+    }
+
+    /// Mischt Schwarz mit der gegebenen Deckkraft in ein Pixel (außerhalb des Bildes ignoriert).
+    pub fn blend_black(&mut self, x: i64, y: i64, coverage: f32) {
+        if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
+            return;
+        }
+        let i = (y as usize * self.width as usize + x as usize) * 3;
+        for c in 0..3 {
+            self.rgb[i + c] = (self.rgb[i + c] as f32 * (1.0 - coverage.clamp(0.0, 1.0))) as u8;
+        }
+    }
+}
+
+/// Gemeinsame PDFium-Bindung. Mit dem Feature `thread_safe` von pdfium-render laufen alle Aufrufe
+/// über eine globale Sperre, die Bindung darf deshalb zwischen Threads geteilt werden.
+pub struct SharedPdfium(Pdfium);
+unsafe impl Send for SharedPdfium {}
+unsafe impl Sync for SharedPdfium {}
+
+impl std::ops::Deref for SharedPdfium {
+    type Target = Pdfium;
+    fn deref(&self) -> &Pdfium {
+        &self.0
+    }
+}
+
+/// PDFium darf pro Prozess nur einmal gebunden werden: gemeinsame Instanz.
+pub fn shared_pdfium(dir: Option<&Path>) -> Result<&'static Pdfium> {
+    static CELL: std::sync::OnceLock<std::result::Result<SharedPdfium, String>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| load_pdfium(dir).map(SharedPdfium).map_err(|e| e.to_string()))
+        .as_ref()
+        .map(|p| &p.0)
+        .map_err(|e| Error::msg(e.clone()))
+}
+
 /// Bindet PDFium: zuerst neben der Programmdatei oder im angegebenen Ordner, dann systemweit.
 pub fn load_pdfium(dir: Option<&Path>) -> Result<Pdfium> {
     let mut candidates = Vec::new();
