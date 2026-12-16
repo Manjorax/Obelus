@@ -1,16 +1,24 @@
 """Schwest desktop application."""
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 import os
 import queue
 import subprocess
 import sys
 import threading
+import traceback
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from bundled_gemma import local_gemma
 from ollama_setup import prepare
 from openai_backend import OpenAIEndpoint
 from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
+
+
+BUILTIN = "Gemma 3 4B · integriert"
+OLLAMA = "Ollama lokal"
+CUSTOM = "Eigener OpenAI-Endpunkt"
 
 
 class App:
@@ -79,7 +87,7 @@ class App:
         options.columnconfigure(1, weight=1)
         self.directory = tk.StringVar(value=str(Path.home() / "Schwest-Export"))
         self.model = tk.StringVar(value=MODELS[0])
-        self.provider = tk.StringVar(value="Ollama lokal")
+        self.provider = tk.StringVar(value=BUILTIN)
         self.terms = tk.StringVar()
         self.searchable = tk.BooleanVar(value=False)
         ttk.Label(options, text="Ausgabeordner").grid(row=0, column=0, sticky="w", padx=(0, 12))
@@ -91,7 +99,7 @@ class App:
 
         ttk.Label(options, text="Modellanbieter").grid(row=1, column=0, sticky="w")
         self.providers = ttk.Combobox(options, textvariable=self.provider,
-                                      values=("Ollama lokal", "Eigener OpenAI-Endpunkt"), state="readonly")
+                                      values=(BUILTIN, OLLAMA, CUSTOM), state="readonly")
         self.providers.grid(row=1, column=1, sticky="ew", padx=(0, 6), pady=5)
         self.providers.bind("<<ComboboxSelected>>", self.provider_changed)
         self.setup_button = ttk.Button(options, text="Jetzt einrichten", command=self.setup)
@@ -126,7 +134,7 @@ class App:
         self.progress = ttk.Progressbar(pane, mode="determinate", maximum=1)
         self.progress.grid(row=6, column=0, sticky="ew", pady=(10, 0))
         self.root.after(80, self.drain_events)
-        self.root.after_idle(self.refresh_models)
+        self.provider_changed()
 
     def import_paths(self, paths):
         for path in paths:
@@ -180,23 +188,31 @@ class App:
             messagebox.showinfo("Ausgabeordner", "Der gewählte Ordner existiert noch nicht.")
 
     def provider_changed(self, event=None):
-        if self.provider.get() == "Ollama lokal":
+        provider = self.provider.get()
+        if provider == OLLAMA:
             self.model_label.configure(text="Lokales Modell")
             self.endpoint_note.grid_remove()
             self.models.grid()
             self.refresh_models_button.grid()
-            self.refresh_models()
+            self.setup_button.grid()
             self.setup_button.configure(text="Jetzt einrichten", command=self.setup)
+            self.refresh_models()
         else:
-            self.model_label.configure(text="Dokumenttext an")
             self.models.grid_remove()
             self.refresh_models_button.grid_remove()
             self.endpoint_note.grid()
-            self.setup_button.configure(text="Endpunkt einrichten", command=self.configure_endpoint)
-            self.refresh_endpoint_note()
+            if provider == CUSTOM:
+                self.model_label.configure(text="Dokumenttext an")
+                self.setup_button.grid()
+                self.setup_button.configure(text="Endpunkt einrichten", command=self.configure_endpoint)
+                self.refresh_endpoint_note()
+            else:
+                self.model_label.configure(text="Einrichtung")
+                self.setup_button.grid_remove()
+                self.endpoint_note.configure(text="Automatisch beim ersten Stapel · ca. 2,5 GB Modell-Download")
 
     def refresh_models(self, notify=False):
-        if self.refreshing_models or self.running or self.provider.get() != "Ollama lokal":
+        if self.refreshing_models or self.running or self.provider.get() != OLLAMA:
             return
         self.refreshing_models = True
         self.refresh_models_button.configure(state="disabled")
@@ -262,7 +278,7 @@ class App:
             return
         self.cancel.clear()
         self.set_running(True)
-        threading.Thread(target=self.process, args=((), None, self.model.get(), (), None),
+        threading.Thread(target=self.process, args=((), None, self.model.get(), (), None, OLLAMA),
                          daemon=True).start()
 
     def start(self):
@@ -279,10 +295,10 @@ class App:
             messagebox.showerror("Ausgabeordner", str(exc))
             return
         backend = None
-        if self.provider.get() == "Ollama lokal":
+        if self.provider.get() == OLLAMA:
             if not self.validate_ollama_model():
                 return
-        else:
+        elif self.provider.get() == CUSTOM:
             try:
                 backend = OpenAIEndpoint(*self.endpoint_settings)
             except ValueError:
@@ -301,33 +317,42 @@ class App:
         self.status.set("Lokales Modell und OCR werden vorbereitet …")
         self.cancel.clear()
         threading.Thread(target=self.process,
-                         args=(tuple(self.files), directory, self.model.get(), extra, backend, self.searchable.get()),
+                         args=(tuple(self.files), directory, self.model.get(), extra, backend,
+                               self.provider.get(), self.searchable.get()),
                          daemon=True).start()
 
-    def process(self, files, directory, model, extra, backend, searchable=False):
+    def process(self, files, directory, model, extra, backend, provider, searchable=False):
+        def progress(detail):
+            self.events.put(("status", detail))
+
         try:
-            llm = backend or prepare(model, self.cancel.is_set,
-                                     lambda detail: self.events.put(("status", detail)))
-            if not files:
-                self.events.put(("ready",))
-                return
-            self.events.put(("status", "OCR wird vorbereitet …"))
-            ocr = make_ocr()
-            for path in files:
-                if self.cancel.is_set():
-                    raise Cancelled()
-                try:
-                    output, count, missed, unread = redact(
-                        path, directory, llm.detect, ocr, extra, self.cancel.is_set,
-                        lambda page, total: self.events.put(("page", str(path), page, total)),
-                        searchable=searchable,
-                        ocr_progress=lambda page, total: self.events.put(("ocr_page", str(path), page, total)),
-                    )
-                    self.events.put(("ok", str(path), output, count, missed, unread))
-                except Cancelled:
-                    raise
-                except Exception as exc:
-                    self.events.put(("error", str(path), str(exc)))
+            with ExitStack() as stack:
+                if provider == BUILTIN:
+                    llm = stack.enter_context(local_gemma(self.cancel.is_set, progress))
+                elif provider == OLLAMA:
+                    llm = prepare(model, self.cancel.is_set, progress)
+                else:
+                    llm = backend
+                if not files:
+                    self.events.put(("ready",))
+                    return
+                self.events.put(("status", "OCR wird vorbereitet …"))
+                ocr = make_ocr()
+                for path in files:
+                    if self.cancel.is_set():
+                        raise Cancelled()
+                    try:
+                        output, count, missed, unread = redact(
+                            path, directory, llm.detect, ocr, extra, self.cancel.is_set,
+                            lambda page, total: self.events.put(("page", str(path), page, total)),
+                            searchable=searchable,
+                            ocr_progress=lambda page, total: self.events.put(("ocr_page", str(path), page, total)),
+                        )
+                        self.events.put(("ok", str(path), output, count, missed, unread))
+                    except Cancelled:
+                        raise
+                    except Exception as exc:
+                        self.events.put(("error", str(path), str(exc)))
             self.events.put(("done",))
         except Cancelled:
             self.events.put(("cancelled",))
@@ -345,7 +370,7 @@ class App:
                         self.refresh_models_button.configure(state="normal")
                     if models is not None:
                         self.models.configure(values=models)
-                    if notify and not self.running and self.provider.get() == "Ollama lokal":
+                    if notify and not self.running and self.provider.get() == OLLAMA:
                         if error:
                             messagebox.showinfo("Ollama-Modellliste", error)
                         elif not models:
@@ -418,10 +443,23 @@ class App:
 
 
 if __name__ == "__main__":
-    if "--self-test" in sys.argv:
-        from smoke_test import run
+    if "--self-test" in sys.argv or "--live-gemma" in sys.argv:
+        from smoke_test import live_gemma, run
 
-        run()
+        test = live_gemma if "--live-gemma" in sys.argv else run
+        log_path = os.environ.get("SCHWEST_TEST_LOG")
+        code = 0
+        with ExitStack() as stack:
+            if log_path:
+                log = stack.enter_context(open(log_path, "w", encoding="utf-8"))
+                stack.enter_context(redirect_stdout(log))
+                stack.enter_context(redirect_stderr(log))
+            try:
+                test()
+            except Exception:
+                traceback.print_exc()
+                code = 1
+        sys.exit(code)
     else:
         window = tk.Tk()
         App(window)

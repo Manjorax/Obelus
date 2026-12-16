@@ -4,16 +4,17 @@ Schwest schwärzt PDF-Dateien stapelweise unter Windows 10/11 (x64). Die App ren
 
 ## Starten
 
-1. [Schwest.exe herunterladen](https://github.com/Manjorax/Schwest/raw/refs/heads/main/Schwest.exe).
-2. Schwest starten, PDFs oder einen Ordner auswählen und **Stapel schwärzen** anklicken. Die Ordnerauswahl importiert PDFs direkt aus dem gewählten Ordner.
-3. Beim ersten Start eines Stapels installiert Schwest bei Bedarf Ollama für Windows und lädt das gewählte Modell, falls es lokal fehlt. Dafür sind eine Internetverbindung und mehrere GB freier Speicher erforderlich. Optional lässt sich die Einrichtung vorab über **Jetzt einrichten** starten.
-4. Die Ergebnisse per Doppelklick öffnen und vor der Weitergabe prüfen. Unter **Zusätzliche Begriffe** lassen sich bekannte Namen und andere Werte durch Kommas getrennt ergänzen.
+1. [Schwest.exe herunterladen](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest.exe) und öffnen.
+2. PDFs oder einen Ordner hinzufügen und **Stapel schwärzen** anklicken. Die Ordnerauswahl importiert PDFs direkt aus dem gewählten Ordner.
+3. Die Ergebnisse per Doppelklick öffnen und vor der Weitergabe prüfen. Unter **Zusätzliche Begriffe** lassen sich bekannte Namen und andere Werte durch Kommas getrennt ergänzen.
 
-Ministral 3B ist die Voreinstellung für 16 GB RAM. Auf PCs mit 32 GB kannst du zum Beispiel `ministral-3:8b` eingeben. Das Dropdown **Lokales Modell** zeigt die bereits installierten Modelle an, wenn Ollama läuft. Über **Modelle aktualisieren** kannst du die Liste neu einlesen. Das Feld ist weiterhin frei editierbar. Gib dort den Ollama-Namen mit Tag ein, zum Beispiel `qwen3:4b`. Schwest lädt den angegebenen Namen bei Bedarf automatisch. Ohne Tag verwendet Ollama `:latest`. Das gewählte Modell muss zur verfügbaren Hardware passen und Chat-Antworten als JSON liefern können. Eine dedizierte GPU ist optional. CPU-Verarbeitung kann bei großen PDFs dauern.
+Die Windows-EXE enthält llama.cpp. Beim ersten Stapel lädt sie automatisch **Gemma 3 4B IT** (Q4_K_M, etwa 2,5 GB) herunter und prüft die SHA-256-Summe. Der Modell-Download benötigt einmalig Internetzugang und freien Speicher. Schwest speichert das Modell unter `%LOCALAPPDATA%\Schwest\Modelle`. Weitere Stapel laufen offline. Die Voreinstellung ist für PCs mit 16 GB RAM ausgelegt und benötigt keine dedizierte GPU. Die Modellgewichte unterliegen den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
 
-Schwest verarbeitet PDFs mit vorhandener Textebene ebenso wie Bild-PDFs aus dem Scanner ohne OCR. RapidOCR erkennt die Schrift lokal. Das gewählte Sprachmodell erhält Text und benötigt keine Vision-Funktion.
+Schwest verarbeitet PDFs mit vorhandener Textebene ebenso wie Bild-PDFs aus dem Scanner ohne OCR. RapidOCR erkennt die Schrift lokal. Das Sprachmodell erhält nur Text und benötigt keine Vision-Funktion. Regeln für bekannte Beschriftungen erkennen unter anderem ID-, Registrierungs- und Vorgangsnummern zusätzlich zur Modellerkennung. Die PDFs bleiben im Original erhalten. Schwest schreibt separate Dateien mit dem Suffix `_geschwaerzt.pdf` in den Ausgabeordner.
 
-Die App nutzt Ollama über `127.0.0.1:11434` mit dem gewählten lokalen Modell. Nach der Einrichtung ist die Verarbeitung offline möglich. OCR läuft mit RapidOCR und ONNX Runtime. Die PDFs bleiben im Original erhalten. Schwest schreibt separate Dateien mit dem Suffix `_geschwaerzt.pdf` in den Ausgabeordner.
+## Optional mit Ollama
+
+Wähle unter **Modellanbieter** den Eintrag **Ollama lokal**. Das Dropdown **Lokales Modell** zeigt die installierten Modelle an, wenn Ollama läuft. Über **Modelle aktualisieren** kannst du die Liste neu einlesen. Das Feld ist frei editierbar, etwa für `ministral-3:3b`. Schwest lädt das gewählte lokale Modell bei Bedarf. Ohne Tag verwendet Ollama `:latest`. Schwest installiert Ollama nur, wenn du diese Option verwendest und Ollama fehlt.
 
 ## Eigener OpenAI-kompatibler Endpunkt
 
@@ -33,10 +34,12 @@ Unter Windows x64 mit Python 3.12:
 
 ```powershell
 python -m pip install -r requirements-build.txt
+python fetch_llama_runtime.py
 python smoke_test.py
 python -m PyInstaller --noconfirm --clean Schwest.spec
 ```
 
-Der Workflow **Windows EXE** baut die Datei, prüft sie auf Windows und legt sie im Repo ab. Der Smoke-Test prüft den OCR- und PDF-Export mit einem Modell-Ersatz. Die EXE lädt bei Bedarf den offiziellen Ollama-Installer, dessen SHA-256-Prüfsumme sie vor dem Start überprüft, und das gewählte lokale Modell. Der Smoke-Test lädt weder Installer noch Modell.
+Der Workflow **Windows EXE** baut die Datei, prüft sie auf Windows und veröffentlicht sie als Download und im Repo. Der reguläre Smoke-Test prüft die eingebettete Laufzeit und den PDF-Export ohne echten Modell-Download. Mit der Option `verify_gemma` prüft der Workflow zusätzlich den ersten Modell-Download und eine echte Anfrage an die gepackte EXE.
+
 
 Die Quelltexte stehen unter der GNU AGPL v3. PyMuPDF und die übrigen Abhängigkeiten unterliegen ihren jeweiligen Lizenzen.

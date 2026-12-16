@@ -1,18 +1,53 @@
 """End-to-end export smoke test using synthetic data and a model stand-in."""
+import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
 
 import pymupdf as pdf
 
+from bundled_gemma import ensure_model, local_gemma, runtime_executable
 from ollama_setup import prepare
 from openai_backend import OpenAIEndpoint
 from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
 
 
 def run():
+    if getattr(sys, "frozen", False):
+        result = subprocess.run([str(runtime_executable()), "--version"], capture_output=True, timeout=30)
+        assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+
+    with tempfile.TemporaryDirectory() as work:
+        miniature = b"GGUF model download fixture"
+        with patch("bundled_gemma.model_directory", return_value=Path(work)), \
+                patch("bundled_gemma.MODEL_SIZE", len(miniature)), \
+                patch("bundled_gemma.MODEL_SHA256", hashlib.sha256(miniature).hexdigest()), \
+                patch("bundled_gemma.urlopen", return_value=BytesIO(miniature)) as download:
+            cached = ensure_model(lambda: False, lambda status: None)
+            assert cached.read_bytes() == miniature
+            assert ensure_model(lambda: False, lambda status: None) == cached
+            download.assert_called_once()
+
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work) / "identifiers.pdf"
+        with pdf.open() as original:
+            page = original.new_page(width=400, height=260)
+            page.insert_text((32, 58), "ID-Nr. AB-55019", fontsize=18)
+            page.insert_text((32, 105), "Registrierungsnummer:", fontsize=18)
+            page.insert_text((32, 128), "HRB 120889", fontsize=18)
+            page.insert_text((32, 175), "Reg.-Nr. DE-38452", fontsize=18)
+            original.save(source)
+        target, boxes, *_ = redact(source, work, lambda text: [], lambda image: ([], None))
+        assert boxes >= 4, boxes
+        with pdf.open(target) as output:
+            visual = output[0].get_pixmap()
+            for point in [(111, 51), (55, 121), (144, 168)]:
+                assert max(visual.pixel(*point)) < 30, (point, visual.pixel(*point))
+
     assert Ollama("qwen3").model == "qwen3:latest"
     assert Ollama("hf.co/example/model:Q4_K_M").model == "hf.co/example/model:Q4_K_M"
     try:
@@ -129,8 +164,17 @@ def run():
             raise AssertionError("Cancellation exported a file")
 
 
+def live_gemma():
+    with local_gemma(lambda: False, lambda detail: print(detail, flush=True)) as model:
+        terms = model.detect("Kontakt der Testperson: ada.beispiel@example.org")
+        assert any("ada.beispiel@example.org" in term for term in terms), terms
+        print("Gemma 3 detected the synthetic address locally.", flush=True)
+
+
 if __name__ == "__main__":
-    if "--live-ollama" in sys.argv:
+    if "--live-gemma" in sys.argv:
+        live_gemma()
+    elif "--live-ollama" in sys.argv:
         model = prepare(MODELS[0], lambda: False, lambda detail: print(detail, flush=True))
         assert isinstance(model, Ollama)
         terms = model.detect("Kontakt der Testperson: ada.beispiel@example.org")
