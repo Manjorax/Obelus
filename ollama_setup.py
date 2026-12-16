@@ -1,4 +1,5 @@
 """Prepare the local model server without sending any document data."""
+import hashlib
 import http.client
 import json
 import os
@@ -12,7 +13,8 @@ from urllib.request import urlopen
 
 from redaction import Cancelled, Ollama
 
-INSTALLER_URL = "https://ollama.com/download/OllamaSetup.exe"
+INSTALLER_URL = "https://github.com/ollama/ollama/releases/download/v0.40.22/OllamaSetup.exe"
+INSTALLER_SHA256 = "540e14f8a23d49aa0af3fdcd558e920834482b0c8dfcb8d61ae6356a923dd988"
 MINIMUM_VERSION = (0, 13, 1)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -34,6 +36,7 @@ def installed_executable():
 
 def download_installer(target, cancelled, progress):
     maximum = 5 * 1024**3
+    digest = hashlib.sha256()
     with urlopen(INSTALLER_URL, timeout=60) as response, target.open("wb") as file:
         total = int(response.headers.get("Content-Length", "0"))
         if total > maximum:
@@ -46,11 +49,14 @@ def download_installer(target, cancelled, progress):
             if received > maximum:
                 raise RuntimeError("Das Ollama-Installationspaket ist unerwartet groß.")
             file.write(chunk)
+            digest.update(chunk)
             if progress and received // (32 * 1024**2) != (received - len(chunk)) // (32 * 1024**2):
                 suffix = f" / {total // (1024**2)} MB" if total else " MB"
                 progress(f"Ollama wird geladen · {received // (1024**2)}{suffix}")
         if (total and received != total) or received == 0:
             raise RuntimeError("Der Ollama-Download ist unvollständig.")
+    if digest.hexdigest() != INSTALLER_SHA256:
+        raise RuntimeError("Die SHA-256-Prüfsumme des Ollama-Installers stimmt nicht.")
 
 
 def install(cancelled, progress):
@@ -62,20 +68,6 @@ def install(cancelled, progress):
         download_installer(installer, cancelled, progress)
         if cancelled():
             raise Cancelled()
-        env = os.environ.copy()
-        env["SCHWEST_OLLAMA_INSTALLER"] = str(installer)
-        verify = (
-            "$s = Get-AuthenticodeSignature -LiteralPath $env:SCHWEST_OLLAMA_INSTALLER; "
-            "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'Ollama') { exit 1 }"
-        )
-        system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-        powershell = system_root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        result = subprocess.run(
-            [str(powershell), "-NoProfile", "-NonInteractive", "-Command", verify],
-            env=env, capture_output=True, creationflags=NO_WINDOW, timeout=120,
-        )
-        if result.returncode:
-            raise RuntimeError("Die digitale Signatur des Ollama-Installers konnte nicht bestätigt werden.")
         progress("Ollama wird installiert …")
         result = subprocess.run(
             [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"],

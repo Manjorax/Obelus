@@ -29,6 +29,6 @@ python smoke_test.py
 python -m PyInstaller --noconfirm --clean Schwest.spec
 ```
 
-Der Workflow **Windows EXE** baut die Datei, prüft sie auf Windows und legt sie im Repo ab. Der Smoke-Test prüft den OCR- und PDF-Export mit einem Modell-Ersatz. Die EXE lädt bei Bedarf den signierten Ollama-Installer und das gewählte lokale Modell. Der Smoke-Test lädt weder Installer noch Modell.
+Der Workflow **Windows EXE** baut die Datei, prüft sie auf Windows und legt sie im Repo ab. Der Smoke-Test prüft den OCR- und PDF-Export mit einem Modell-Ersatz. Die EXE lädt bei Bedarf den offiziellen Ollama-Installer, dessen SHA-256-Prüfsumme sie vor dem Start überprüft, und das gewählte lokale Modell. Der Smoke-Test lädt weder Installer noch Modell.
 
 Die Quelltexte stehen unter der GNU AGPL v3. PyMuPDF und die übrigen Abhängigkeiten unterliegen ihren jeweiligen Lizenzen.
