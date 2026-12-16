@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from ollama_setup import prepare
+from openai_backend import OpenAIEndpoint
 from redaction import Cancelled, MODELS, make_ocr, redact
 
 
@@ -21,9 +22,10 @@ class App:
         self.running = False
         self.finished = 0
         self.errors = 0
+        self.endpoint_settings = ("http://127.0.0.1:1234/v1", "", "")
         root.title("Schwest · PDF-Schwärzung")
-        root.geometry("860x690")
-        root.minsize(720, 610)
+        root.geometry("860x735")
+        root.minsize(720, 665)
         root.configure(background="#eef2f6")
         root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -45,7 +47,7 @@ class App:
         pane.columnconfigure(0, weight=1)
         pane.rowconfigure(3, weight=1)
         ttk.Label(pane, text="Schwest", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(pane, text="PDFs im Stapel schwärzen · Dokumente bleiben auf diesem PC").grid(
+        ttk.Label(pane, text="PDFs und Scans im Stapel schwärzen").grid(
             row=1, column=0, sticky="w", pady=(1, 16))
 
         actions = ttk.Frame(pane)
@@ -76,6 +78,7 @@ class App:
         options.columnconfigure(1, weight=1)
         self.directory = tk.StringVar(value=str(Path.home() / "Schwest-Export"))
         self.model = tk.StringVar(value=MODELS[0])
+        self.provider = tk.StringVar(value="Ollama lokal")
         self.terms = tk.StringVar()
         ttk.Label(options, text="Ausgabeordner").grid(row=0, column=0, sticky="w", padx=(0, 12))
         target = ttk.Entry(options, textvariable=self.directory)
@@ -84,17 +87,25 @@ class App:
         browse.grid(row=0, column=2, sticky="ew")
         ttk.Button(options, text="Öffnen", command=self.open_folder).grid(row=0, column=3, padx=(6, 0))
 
-        ttk.Label(options, text="Lokales Modell").grid(row=1, column=0, sticky="w")
-        models = ttk.Combobox(options, textvariable=self.model, values=MODELS, state="readonly")
-        models.grid(row=1, column=1, sticky="ew", padx=(0, 6), pady=5)
-        setup_button = ttk.Button(options, text="Jetzt einrichten", command=self.setup)
-        setup_button.grid(row=1, column=2, columnspan=2, sticky="ew")
-        ttk.Label(options, text="Zusätzliche Begriffe").grid(row=2, column=0, sticky="w")
+        ttk.Label(options, text="Modellanbieter").grid(row=1, column=0, sticky="w")
+        self.providers = ttk.Combobox(options, textvariable=self.provider,
+                                      values=("Ollama lokal", "Eigener OpenAI-Endpunkt"), state="readonly")
+        self.providers.grid(row=1, column=1, sticky="ew", padx=(0, 6), pady=5)
+        self.providers.bind("<<ComboboxSelected>>", self.provider_changed)
+        self.setup_button = ttk.Button(options, text="Jetzt einrichten", command=self.setup)
+        self.setup_button.grid(row=1, column=2, columnspan=2, sticky="ew")
+        self.model_label = ttk.Label(options, text="Lokales Modell")
+        self.model_label.grid(row=2, column=0, sticky="w")
+        self.models = ttk.Combobox(options, textvariable=self.model, values=MODELS, state="readonly")
+        self.models.grid(row=2, column=1, sticky="ew", padx=(0, 6))
+        self.endpoint_note = ttk.Label(options)
+        self.endpoint_note.grid(row=2, column=1, columnspan=3, sticky="w")
+        self.endpoint_note.grid_remove()
+        ttk.Label(options, text="Zusätzliche Begriffe").grid(row=3, column=0, sticky="w", pady=(5, 0))
         terms = ttk.Entry(options, textvariable=self.terms)
-        terms.grid(row=2, column=1, columnspan=3, sticky="ew")
-        ttk.Label(options, text="Kommagetrennt · Modell wird bei Bedarf automatisch geladen").grid(row=3, column=1, sticky="w", pady=(3, 0))
-        self.buttons += [target, browse, terms, setup_button]
-        self.models = models
+        terms.grid(row=3, column=1, columnspan=3, sticky="ew", pady=(5, 0))
+        ttk.Label(options, text="Optional, durch Kommas getrennt").grid(row=4, column=1, sticky="w", pady=(3, 0))
+        self.buttons += [target, browse, terms, self.setup_button]
 
         footer = ttk.Frame(pane)
         footer.grid(row=5, column=0, sticky="ew")
@@ -159,10 +170,61 @@ class App:
         else:
             messagebox.showinfo("Ausgabeordner", "Der gewählte Ordner existiert noch nicht.")
 
+    def provider_changed(self, event=None):
+        if self.provider.get() == "Ollama lokal":
+            self.model_label.configure(text="Lokales Modell")
+            self.endpoint_note.grid_remove()
+            self.models.grid()
+            self.setup_button.configure(text="Jetzt einrichten", command=self.setup)
+        else:
+            self.model_label.configure(text="Dokumenttext an")
+            self.models.grid_remove()
+            self.endpoint_note.grid()
+            self.setup_button.configure(text="Endpunkt einrichten", command=self.configure_endpoint)
+            self.refresh_endpoint_note()
+
+    def refresh_endpoint_note(self):
+        try:
+            backend = OpenAIEndpoint(*self.endpoint_settings)
+            self.endpoint_note.configure(text=backend.origin)
+        except ValueError:
+            self.endpoint_note.configure(text="Endpunkt und Modell angeben")
+
+    def configure_endpoint(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("OpenAI-kompatibler Endpunkt")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        panel = ttk.Frame(dialog, padding=18)
+        panel.pack(fill="both", expand=True)
+        fields = tuple(tk.StringVar(master=dialog, value=value) for value in self.endpoint_settings)
+        for row, (label, field) in enumerate(zip(("URL", "Modell", "API-Schlüssel (optional)"), fields)):
+            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
+            ttk.Entry(panel, textvariable=field, width=52, show="*" if row == 2 else "").grid(
+                row=row, column=1, sticky="ew", pady=5)
+        ttk.Label(panel, text="Erkannter Dokumenttext wird an diese Adresse gesendet. "
+                              "Für entfernte Server HTTPS verwenden.",
+                  wraplength=500).grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 8))
+
+        def save():
+            settings = tuple(field.get().strip() for field in fields)
+            try:
+                OpenAIEndpoint(*settings)
+            except ValueError as exc:
+                messagebox.showerror("Ungültiger Endpunkt", str(exc), parent=dialog)
+                return
+            self.endpoint_settings = settings
+            self.refresh_endpoint_note()
+            dialog.destroy()
+
+        ttk.Button(panel, text="Übernehmen", command=save).grid(row=4, column=1, sticky="e")
+        dialog.grab_set()
+        dialog.wait_window()
+
     def setup(self):
         self.cancel.clear()
         self.set_running(True)
-        threading.Thread(target=self.process, args=((), None, self.model.get(), ()),
+        threading.Thread(target=self.process, args=((), None, self.model.get(), (), None),
                          daemon=True).start()
 
     def start(self):
@@ -178,6 +240,16 @@ class App:
         except (OSError, RuntimeError) as exc:
             messagebox.showerror("Ausgabeordner", str(exc))
             return
+        backend = None
+        if self.provider.get() != "Ollama lokal":
+            try:
+                backend = OpenAIEndpoint(*self.endpoint_settings)
+            except ValueError:
+                self.configure_endpoint()
+                try:
+                    backend = OpenAIEndpoint(*self.endpoint_settings)
+                except ValueError:
+                    return
         extra = tuple(term.strip() for term in self.terms.get().split(",") if term.strip())
         self.finished = self.errors = 0
         self.outputs.clear()
@@ -187,13 +259,13 @@ class App:
         self.set_running(True)
         self.status.set("Lokales Modell und OCR werden vorbereitet …")
         self.cancel.clear()
-        threading.Thread(target=self.process, args=(tuple(self.files), directory, self.model.get(), extra),
+        threading.Thread(target=self.process, args=(tuple(self.files), directory, self.model.get(), extra, backend),
                          daemon=True).start()
 
-    def process(self, files, directory, model, extra):
+    def process(self, files, directory, model, extra, backend):
         try:
-            llm = prepare(model, self.cancel.is_set,
-                          lambda detail: self.events.put(("status", detail)))
+            llm = backend or prepare(model, self.cancel.is_set,
+                                     lambda detail: self.events.put(("status", detail)))
             if not files:
                 self.events.put(("ready",))
                 return
@@ -268,6 +340,7 @@ class App:
         for button in [*self.buttons, self.start_button]:
             button.configure(state="disabled" if running else "normal")
         self.models.configure(state="disabled" if running else "readonly")
+        self.providers.configure(state="disabled" if running else "readonly")
         self.stop_button.configure(state="normal" if running else "disabled")
 
     def stop(self):

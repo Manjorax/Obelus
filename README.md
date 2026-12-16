@@ -13,6 +13,12 @@ Ministral 3B ist die Voreinstellung für 16 GB RAM. Für 32 GB gibt es optional 
 
 Die App nutzt Ollama über `127.0.0.1:11434` mit einem der beiden lokal installierten Modelle. Nach der Einrichtung ist die Verarbeitung offline möglich. OCR läuft mit RapidOCR und ONNX Runtime. Die PDFs bleiben im Original erhalten. Schwest schreibt separate Dateien mit dem Suffix `_geschwaerzt.pdf` in den Ausgabeordner.
 
+## Eigener OpenAI-kompatibler Endpunkt
+
+Unter **Modellanbieter → Eigener OpenAI-Endpunkt** lassen sich die Basis-URL (z. B. `http://127.0.0.1:1234/v1`), der Modellname und bei Bedarf ein API-Schlüssel eingeben. Schwest verwendet die Chat-Completions-API. Auch eine vollständige URL mit `/chat/completions` ist möglich. Der API-Schlüssel bleibt für die laufende Sitzung im Speicher. Für entfernte Server HTTPS verwenden.
+
+Bei dieser Auswahl bleibt OCR lokal. Schwest sendet den erkannten Dokumenttext an den gewählten Endpunkt. Die Ollama-Einrichtung wird dabei übersprungen.
+
 ## Was die Ausgabe enthält
 
 Schwest schwärzt erkannte Fundstellen dauerhaft in den Seitenbildern. Bei erkannten Stellen in Scans wird die jeweilige OCR-Zeile abgedeckt. Textschicht, Anhänge, Formulare, Links und Metadaten des Originals werden nicht übernommen. Die Ausgabe bleibt visuell lesbar, ist aber nicht durchsuchbar.
