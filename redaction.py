@@ -75,9 +75,29 @@ class Ollama:
         finally:
             connection.close()
 
+    @classmethod
+    def model_tags(cls):
+        payload = cls.request("GET", "/api/tags", timeout=5)
+        if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+            raise RuntimeError("Ollama hat keine gültige Modellliste geliefert.")
+        return [model for model in payload["models"] if isinstance(model, dict)]
+
+    @classmethod
+    def installed_models(cls):
+        names = set()
+        for details in cls.model_tags():
+            name = details.get("name") or details.get("model")
+            if not isinstance(name, str):
+                continue
+            try:
+                cls.require_local(details)
+                names.add(cls(name).model)
+            except (RuntimeError, ValueError):
+                continue
+        return tuple(sorted(names, key=str.casefold))
+
     def available(self):
-        tags = self.request("GET", "/api/tags", timeout=5)
-        for item in tags.get("models", []):
+        for item in self.model_tags():
             if self.model in (item.get("name"), item.get("model")):
                 self.require_local(item)
                 return True
