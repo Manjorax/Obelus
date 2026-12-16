@@ -85,7 +85,9 @@ body.has-files .drop-copy p { display: none; }
 body.has-files .drop-copy .row { margin: 0; grid-column: 2; grid-row: 1; }
 
 /* Beispielseite: Markierung wird zur Schwärzung. Läuft einmal. */
-.sample { display: grid; gap: .8rem; padding: 1.25rem 1.1rem; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; font-size: .95em; }
+.sample { display: grid; gap: .8rem; padding: 1.25rem 1.1rem; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; font-size: .95em; user-select: none; -webkit-user-select: none; cursor: default; }
+.sample * { pointer-events: none; }
+.hit::before { content: attr(data-t); }
 .ln { display: block; line-height: 1.5; white-space: nowrap; overflow: hidden; }
 .ln i { font-style: normal; color: var(--muted); }
 .hit { font-weight: 400; padding: 0 .15em; margin-inline: .1em -.15em; border-radius: 2px; background: linear-gradient(var(--mark), var(--mark)) no-repeat left / 0 100%; color: var(--ink);
