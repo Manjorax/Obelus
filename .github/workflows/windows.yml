@@ -7,6 +7,10 @@ on:
         description: Install Ollama and test a real local inference
         type: boolean
         default: false
+      verify_gemma:
+        description: Test the packaged llama.cpp runtime with the real Gemma model
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -38,18 +42,43 @@ jobs:
       - name: Test silent installation and real local model
         if: inputs.verify_setup
         run: python smoke_test.py --live-ollama
+      - name: Fetch official llama.cpp CPU runtime
+        run: python fetch_llama_runtime.py
       - name: Build Windows executable
         run: python -m PyInstaller --noconfirm --clean Schwest.spec
       - name: Test packaged executable
         shell: pwsh
         run: |
+          $env:SCHWEST_TEST_LOG = Join-Path $env:RUNNER_TEMP 'schwest-self-test.log'
           $process = Start-Process -FilePath 'dist/Schwest.exe' -ArgumentList '--self-test' -Wait -PassThru
+          if (Test-Path $env:SCHWEST_TEST_LOG) { Get-Content $env:SCHWEST_TEST_LOG }
           if ($process.ExitCode -ne 0) { throw "Packaged smoke test failed: $($process.ExitCode)" }
+      - name: Test packaged Gemma first run and inference
+        if: inputs.verify_gemma
+        shell: pwsh
+        run: |
+          $env:SCHWEST_TEST_LOG = Join-Path $env:RUNNER_TEMP 'schwest-gemma-test.log'
+          $process = Start-Process -FilePath 'dist/Schwest.exe' -ArgumentList '--live-gemma' -Wait -PassThru
+          if (Test-Path $env:SCHWEST_TEST_LOG) { Get-Content $env:SCHWEST_TEST_LOG }
+          if ($process.ExitCode -ne 0) { throw "Gemma first-run test failed: $($process.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: Schwest-Windows-x64
           path: dist/Schwest.exe
           if-no-files-found: error
+      - name: Publish direct Windows download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release view windows --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload windows 'dist/Schwest.exe' --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create windows 'dist/Schwest.exe' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title 'Schwest für Windows' --notes 'Windows x64 mit integriertem llama.cpp und automatischem Gemma-Download.'
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Commit executable to the repo
         if: github.ref == 'refs/heads/main'
         shell: pwsh

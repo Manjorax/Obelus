@@ -3,12 +3,13 @@ import http.client
 import json
 from urllib.parse import urlsplit
 
-from redaction import SYSTEM
+from redaction import SCHEMA, SYSTEM
 
 
 class OpenAIEndpoint:
-    def __init__(self, endpoint, model, key):
+    def __init__(self, endpoint, model, key, *, structured=False):
         self.model = model.strip()
+        self.structured = structured
         self.key = key.strip()
         url = urlsplit(endpoint.strip())
         if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
@@ -27,18 +28,26 @@ class OpenAIEndpoint:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
-        payload = json.dumps({
+        payload = {
             "model": self.model,
             "stream": False,
             "messages": [
                 {"role": "system", "content": SYSTEM + ' Das Format lautet {"stellen":["wörtliche Fundstelle"]}.'},
                 {"role": "user", "content": json.dumps({"dokument": content}, ensure_ascii=False)},
             ],
-        })
+        }
+        if self.structured:
+            payload.update({
+                "temperature": 0,
+                "max_tokens": 1100,
+                "response_format": {"type": "json_schema", "json_schema": {
+                    "name": "redactions", "strict": True, "schema": SCHEMA,
+                }},
+            })
         connect = http.client.HTTPSConnection if self.url.scheme == "https" else http.client.HTTPConnection
         connection = connect(self.url.hostname, self.url.port, timeout=300)
         try:
-            connection.request("POST", self.path, payload, headers)
+            connection.request("POST", self.path, json.dumps(payload), headers)
             response = connection.getresponse()
             if response.status != 200:
                 raise RuntimeError(f"Der eigene Endpunkt meldet HTTP {response.status}.")

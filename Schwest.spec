@@ -1,14 +1,18 @@
 # -*- mode: python ; coding: utf-8 -*-
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
 
 ocr_data, ocr_binaries, ocr_imports = collect_all("rapidocr_onnxruntime")
 
+runtime = Path("build/llama_runtime")
+if not (runtime / "llama-server.exe").is_file():
+    raise SystemExit("Run python fetch_llama_runtime.py before building Schwest.")
+
 analysis = Analysis(
     ["schwest.py"],
     binaries=ocr_binaries + collect_dynamic_libs("onnxruntime"),
-    datas=ocr_data,
+    datas=ocr_data + [(str(runtime), "llama_runtime")],
     hiddenimports=ocr_imports,
     excludes=["sympy", "mpmath"],
 )
