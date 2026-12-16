@@ -3,7 +3,7 @@
 
 use schwest_core::marks::{Mark, Pseudonyms};
 use schwest_core::ocr::Ocr;
-use schwest_core::redact::{self, Analysis, Mode, Options, PageInfo, Stage, Word};
+use schwest_core::redact::{self, Analysis, Attention, Mode, Options, PageInfo, Stage, Word};
 use schwest_core::{pages, runtime, Cancel, Error};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -47,6 +47,7 @@ struct Review {
     pages: Vec<PageInfo>,
     marks: Vec<Mark>,
     words: Vec<Word>,
+    attention: Vec<Attention>,
     unmatched: usize,
     blank_pages: usize,
 }
@@ -199,7 +200,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
                 continue;
             }
         };
-        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages});
+        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages, "attention": analysis.attention.len()});
         if job.review {
             shared.analyses.lock().map_err(|_| Error::msg("Interner Fehler."))?.insert(file.clone(), analysis);
             let mut event = summary;
@@ -254,7 +255,7 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
 fn get_review(state: State<Shared>, path: String) -> Result<Review, String> {
     let map = state.analyses.lock().map_err(|_| "Interner Fehler.")?;
     let a = map.get(&path).ok_or("Diese Datei wurde noch nicht geprüft. Bitte zuerst schwärzen starten.")?;
-    Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages })
+    Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), attention: a.attention.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages })
 }
 
 #[tauri::command]

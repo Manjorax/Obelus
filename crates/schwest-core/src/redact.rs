@@ -2,7 +2,7 @@
 use crate::geom::{Lines, Rect, Segment};
 use crate::llm::{Detector, Finding};
 use crate::marks::{normalize, Kind, Mark, Pseudonyms};
-use crate::ocr::Ocr;
+use crate::ocr::{FlagKind, Ocr};
 use crate::paint;
 use crate::pdfout::ImagePdf;
 use crate::rules::{exact_pattern, find_hits, indexed_text};
@@ -54,6 +54,18 @@ pub struct Word {
     pub text: String,
 }
 
+/// Stelle, die nicht oder nur unsicher gelesen wurde (Handschrift, Unterschrift, Stempel, schlechter Scan).
+/// `kind`: `unlesbar`, `unsicher` oder `tinte`.
+#[derive(Clone, Debug, Serialize)]
+pub struct Attention {
+    pub page: u32,
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub kind: &'static str,
+}
+
 /// Ergebnis der Analyse einer PDF, bereit zur Prüfung.
 #[derive(Clone, Debug)]
 pub struct Analysis {
@@ -61,6 +73,8 @@ pub struct Analysis {
     pub pages: Vec<PageInfo>,
     pub marks: Vec<Mark>,
     pub words: Vec<Word>,
+    /// Stellen, die man von Hand prüfen sollte, weil die Erkennung sie nicht sicher lesen konnte.
+    pub attention: Vec<Attention>,
     pub unmatched: usize,
     /// Textblöcke, für die das Sprachmodell nichts lieferte (dort gelten nur die festen Regeln).
     pub model_failed: usize,
@@ -106,7 +120,7 @@ pub fn analyze(
         return Err(Error::msg("Die PDF enthält keine Seiten."));
     }
     let mut detect = |text: &str| -> Result<Vec<Finding>> { detector.detect(text) };
-    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], unmatched: 0, model_failed: 0, blank_pages: 0 };
+    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, blank_pages: 0 };
     let (mut model_blocks, mut model_error) = (0usize, None::<String>);
     let mut next_id = 1u32;
     for (index, page) in document.pages().iter().enumerate() {
@@ -120,7 +134,16 @@ pub fn analyze(
         let scale = pages::scale_for(width, height);
         let image = pages::render(&page, scale)?;
         let native: Lines = pages::native_lines(&page)?;
-        let scanned = ocr.lines(&image, scale, &native)?;
+        let scan = ocr.scan(&image, scale, &native)?;
+        let scanned = scan.lines;
+        for f in &scan.flags {
+            let kind = match f.kind {
+                FlagKind::Unreadable => "unlesbar",
+                FlagKind::Uncertain => "unsicher",
+                FlagKind::Ink => "tinte",
+            };
+            analysis.attention.push(Attention { page: index as u32, left: f.rect.left, top: f.rect.top, right: f.rect.right, bottom: f.rect.bottom, kind });
+        }
         if native.is_empty() && scanned.is_empty() {
             analysis.blank_pages += 1;
         }

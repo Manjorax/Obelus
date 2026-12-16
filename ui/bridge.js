@@ -82,7 +82,7 @@ const lines = [
   { y: 200, parts: [["Kontakt:", 60], ["maria@beispiel.de", 125, "email"]] },
   { y: 260, parts: [["Der", 60], ["Antrag", 95], ["wurde", 150], ["fristgerecht", 200], ["eingereicht.", 275]] },
 ];
-const demo = { pages: [{ width: 595, height: 842 }], marks: [], words: [], unmatched: 0, blank_pages: 0 };
+const demo = { pages: [{ width: 595, height: 842 }], marks: [], words: [], attention: [], unmatched: 0, blank_pages: 0 };
 let id = 1;
 for (const line of lines) for (const [text, x, kind] of line.parts) {
   const w = { page: 0, left: x, top: line.y - 14, right: x + text.length * 7.4, bottom: line.y + 5, text };

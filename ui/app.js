@@ -154,7 +154,7 @@ function finish(text, ok = false) {
   say(text);
   if (ok) {
     els.notice.hidden = false;
-    els.notice.textContent = "Bitte prüfen Sie jede geschwärzte Datei, bevor Sie sie weitergeben. Die automatische Erkennung kann Stellen übersehen, besonders bei Handschrift, kleiner Schrift und schlechten Scans.";
+    els.notice.textContent = "Bitte prüfen Sie jede geschwärzte Datei, bevor Sie sie weitergeben. Die automatische Erkennung kann Stellen übersehen, besonders bei Handschrift, kleiner Schrift und schlechten Scans. Gelb markierte Stellen in der Prüfansicht sind unsicher gelesen oder Handschrift.";
   }
 }
 
@@ -200,7 +200,7 @@ let reviewCount = 0;
 const resetCounters = () => { doneCount = 0; errorCount = 0; reviewCount = 0; };
 
 function summaryText(e, tail) {
-  const rest = [e.unmatched && `${e.unmatched} Fundstellen ohne Position`, e.blank_pages && `${e.blank_pages} Seiten ohne erkannten Text`].filter(Boolean);
+  const rest = [e.unmatched && `${e.unmatched} Fundstellen ohne Position`, e.blank_pages && `${e.blank_pages} Seiten ohne erkannten Text`, e.attention && `${e.attention} unsicher gelesene Stellen (Handschrift?)`].filter(Boolean);
   return `${e.areas} Stellen ${tail}${rest.length ? " · " + rest.join(", ") : ""}`;
 }
 

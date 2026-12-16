@@ -1,5 +1,6 @@
 //! Kern von Schwest: Regeln, Modellanbindung, Rendering, OCR und PDF-Ausgabe.
 pub mod geom;
+pub mod ink;
 pub mod llm;
 pub mod marks;
 pub mod ocr;

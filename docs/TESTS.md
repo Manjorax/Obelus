@@ -45,7 +45,11 @@ Ursachen und Maßnahmen:
 - **Namen ohne Beschriftung:** Neue Regeln für einen Namen allein in einer Zeile über der Anschrift, für Rollen in Klammern („Käthe Köhler (Mieter)“) und für den Wert in der Zeile nach „Rechnungsempfänger:“. Liefert das Modell nur den Vornamen einer reinen Namenszeile („Zilly“ in „Zilly Zahnfee“), gilt die ganze Zeile.
 - **Bezügebescheid (dichtes Layout, synthetisch):** Mit Modell werden Namen ohne Beschriftung und Kindernamen gefunden, alle Nummern, Daten und Anschriften ebenfalls, ohne Falschtreffer bei den Beträgen.
 
-Nicht gemessen: Handschrift, echte Scans mit Fotos oder Stempeln und andere Modellgrößen. Mit `--log-model` zeigt das Messprogramm jede Fundstelle des Modells, mit `SCHWEST_EVAL_DUMP=1` den gelesenen OCR-Text.
+Nicht gemessen: echte Scans mit Fotos oder Stempeln und andere Modellgrößen. Handschrift: siehe [HANDSCHRIFT.md](HANDSCHRIFT.md). Mit `--log-model` zeigt das Messprogramm jede Fundstelle des Modells, mit `SCHWEST_EVAL_DUMP=1` den gelesenen OCR-Text.
+
+## Handschrift
+
+Auf 150 echten deutschen Handschriftzeilen liest die OCR mit 12 % Zeichenfehlern, Umlaute und ß nur zu 8 % richtig. Neu ist die Markierung in der Prüfansicht: 97 % dieser Zeilen und 52 von 52 Unterschriften auf Formularen werden markiert (vorher 0), gedruckte Scans erzeugen keine Markierung. Quellen, Lizenzen, Verfahren und Grenzen: [HANDSCHRIFT.md](HANDSCHRIFT.md).
 
 ## Fremde Datensätze
 
