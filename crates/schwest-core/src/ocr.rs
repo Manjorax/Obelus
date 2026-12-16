@@ -135,22 +135,50 @@ fn boxes_from_map(map: &[f32], w: usize, h: usize) -> Vec<PxBox> {
     boxes
 }
 
-/// CTC-Greedy-Dekodierung eines Ausgabetensors [T, K]. Gibt Text und mittlere Sicherheit zurück.
-fn ctc_decode(probs: &[f32], steps: usize, classes: usize, alphabet: &[String]) -> (String, f32) {
-    let (mut text, mut score, mut n, mut last) = (String::new(), 0f32, 0usize, 0usize);
+/// CTC-Greedy-Dekodierung eines Ausgabetensors [T, K]. Liefert Zeichen mit Zeitschritt und mittlere Sicherheit.
+fn ctc_decode(probs: &[f32], steps: usize, classes: usize, alphabet: &[String]) -> (Vec<(String, usize)>, f32) {
+    let (mut out, mut score, mut last) = (Vec::new(), 0f32, 0usize);
     for t in 0..steps {
         let row = &probs[t * classes..(t + 1) * classes];
         let (idx, &p) = row.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap_or((0, &0.0));
         if idx != 0 && idx != last {
             if let Some(c) = alphabet.get(idx) {
-                text.push_str(c);
+                out.push((c.clone(), t));
                 score += p;
-                n += 1;
             }
         }
         last = idx;
     }
-    (text, if n == 0 { 0.0 } else { score / n as f32 })
+    let n = out.len();
+    (out, if n == 0 { 0.0 } else { score / n as f32 })
+}
+
+/// Teilt dekodierte Zeichen an Leerzeichen in Wörter mit Position innerhalb der Zeile (0..steps).
+fn words_from_chars(chars: &[(String, usize)], steps: usize) -> Vec<(String, f32, f32)> {
+    let steps = steps as f32;
+    let mut words: Vec<(String, f32, f32)> = Vec::new();
+    let mut current: Option<(String, f32, f32)> = None;
+    for (i, (c, t)) in chars.iter().enumerate() {
+        let t = *t as f32;
+        let prev = if i > 0 { chars[i - 1].1 as f32 } else { t - 1.0 };
+        let next = if i + 1 < chars.len() { chars[i + 1].1 as f32 } else { t + 1.0 };
+        let (from, to) = (((prev + t) / 2.0).max(0.0), ((t + next) / 2.0 + 0.5).min(steps));
+        if c.trim().is_empty() {
+            if let Some(w) = current.take() {
+                words.push(w);
+            }
+            continue;
+        }
+        match &mut current {
+            Some((text, _, right)) => {
+                text.push_str(c);
+                *right = to;
+            }
+            None => current = Some((c.clone(), from, to)),
+        }
+    }
+    words.extend(current);
+    words
 }
 
 impl Ocr {
@@ -213,7 +241,7 @@ impl Ocr {
             .collect())
     }
 
-    fn recognize(engines: &mut Engines, image: &Image, area: PxBox) -> Result<Option<String>> {
+    fn recognize(engines: &mut Engines, image: &Image, area: PxBox) -> Result<Vec<(String, PxBox)>> {
         let (aw, ah) = ((area.right - area.left).max(1.0), (area.bottom - area.top).max(1.0));
         let width = ((REC_HEIGHT as f32 * aw / ah).ceil() as usize).clamp(16, 4000);
         let input = tensor_bgr(image, area, width, REC_HEIGHT);
@@ -224,8 +252,16 @@ impl Ocr {
         if classes != engines.alphabet.len() {
             return Err(Error::msg(format!("Zeichenliste ({}) und OCR-Modell ({classes}) passen nicht zusammen.", engines.alphabet.len())));
         }
-        let (text, score) = ctc_decode(probs, steps, classes, &engines.alphabet);
-        Ok((score >= TEXT_SCORE && !text.trim().is_empty()).then_some(text))
+        let (chars, score) = ctc_decode(probs, steps, classes, &engines.alphabet);
+        if score < TEXT_SCORE {
+            return Ok(Vec::new());
+        }
+        Ok(words_from_chars(&chars, steps)
+            .into_iter()
+            .map(|(text, from, to)| {
+                (text, PxBox { left: area.left + aw * from / steps as f32, top: area.top, right: area.left + aw * to / steps as f32, bottom: area.bottom })
+            })
+            .collect())
     }
 
     /// Erkennt Zeilen. Zeilen, die vorhandenem PDF-Text entsprechen, werden ausgelassen.
@@ -248,13 +284,22 @@ impl Ocr {
             .collect();
         let mut rows = Vec::new();
         for b in boxes {
-            let Some(text) = Self::recognize(&mut engines, image, b)? else { continue };
-            let rect = Rect { left: b.left / scale, top: b.top / scale, right: b.right / scale, bottom: b.bottom / scale };
-            let key = normalized(&text);
-            if native_keys.iter().any(|(k, r)| *k == key && rect.intersects(r)) {
+            let words = Self::recognize(&mut engines, image, b)?;
+            let line = words.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ");
+            let key = normalized(&line);
+            if key.is_empty() {
                 continue;
             }
-            rows.push(vec![Segment { text, rect }]);
+            let line_rect = Rect { left: b.left / scale, top: b.top / scale, right: b.right / scale, bottom: b.bottom / scale };
+            if native_keys.iter().any(|(k, r)| *k == key && line_rect.intersects(r)) {
+                continue;
+            }
+            rows.push(
+                words
+                    .into_iter()
+                    .map(|(text, w)| Segment { text, rect: Rect { left: w.left / scale, top: w.top / scale, right: w.right / scale, bottom: w.bottom / scale } })
+                    .collect(),
+            );
         }
         Ok(rows)
     }
@@ -275,12 +320,21 @@ mod tests {
             v[r] = 0.9;
             probs.extend(v);
         }
-        if classes != engines.alphabet.len() {
-            return Err(Error::msg(format!("Zeichenliste ({}) und OCR-Modell ({classes}) passen nicht zusammen.", engines.alphabet.len())));
-        }
-        let (text, score) = ctc_decode(&probs, rows.len(), 4, &alphabet);
-        assert_eq!(text, "aab");
+        let (chars, score) = ctc_decode(&probs, rows.len(), 4, &alphabet);
+        assert_eq!(chars.iter().map(|c| c.0.as_str()).collect::<String>(), "aab");
         assert!(score > 0.8);
+    }
+
+    #[test]
+    fn words_get_positions_between_their_characters() {
+        let c = |s: &str, t: usize| (s.to_string(), t);
+        let chars = [c("a", 2), c("b", 4), c(" ", 8), c("c", 12), c("d", 14)];
+        let words = words_from_chars(&chars, 20);
+        assert_eq!(words.len(), 2);
+        assert_eq!(words[0].0, "ab");
+        assert_eq!(words[1].0, "cd");
+        assert!(words[0].2 <= words[1].1 + 2.0, "Wörter überlappen stark: {words:?}");
+        assert!(words[0].1 < 2.0 && words[1].2 > 14.0);
     }
 
     #[test]

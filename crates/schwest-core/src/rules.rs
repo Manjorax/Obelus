@@ -1,5 +1,7 @@
 //! Feste Muster, Textindex und Zuordnung von Fundstellen zu Seitenbereichen.
 use crate::geom::{Lines, Rect};
+use crate::llm::Finding;
+use crate::marks::{normalize, Kind};
 use crate::{Cancel, Result};
 use fancy_regex::Regex;
 use std::collections::HashSet;
@@ -45,20 +47,21 @@ fn id_label() -> &'static Regex {
 /// Text mit Byte-Offsets je Segment, damit Treffer Seitenbereichen zugeordnet werden können.
 pub struct Indexed {
     pub text: String,
-    pub positions: Vec<(usize, usize, Rect)>,
+    /// (Start, Ende, Rechteck, Zeile, Segmenttext)
+    pub positions: Vec<(usize, usize, Rect, usize)>,
 }
 
 pub fn indexed_text(lines: &Lines) -> Indexed {
     let mut text = String::new();
     let mut positions = Vec::new();
-    for row in lines {
+    for (row_index, row) in lines.iter().enumerate() {
         for (i, seg) in row.iter().enumerate() {
             if i > 0 {
                 text.push(' ');
             }
             let start = text.len();
             text.push_str(&seg.text);
-            positions.push((start, text.len(), seg.rect));
+            positions.push((start, text.len(), seg.rect, row_index));
         }
         text.push('\n');
     }
@@ -96,54 +99,74 @@ pub fn exact_pattern(term: &str) -> Option<Regex> {
     Regex::new(&format!("(?i){}", words.join(r"\s+"))).ok()
 }
 
-/// Ergebnis für eine Seitenquelle: zu schwärzende Bereiche und Anzahl nicht zuordenbarer Modellfunde.
-pub struct Masks {
-    pub rects: Vec<Rect>,
+/// Gefundene Stelle (eine Zeile) mit Art und gemeinsamem Schlüssel.
+#[derive(Clone, Debug)]
+pub struct Hit {
+    pub rect: Rect,
+    pub text: String,
+    pub kind: Kind,
+    pub key: String,
+}
+
+pub struct Found {
+    pub hits: Vec<Hit>,
+    /// Modellfunde, die sich im Text nicht lokalisieren ließen.
     pub unmatched: usize,
 }
 
-pub fn masks_for(
+pub fn find_hits(
     lines: &Lines,
-    detector: &mut dyn FnMut(&str) -> Result<Vec<String>>,
+    detector: &mut dyn FnMut(&str) -> Result<Vec<Finding>>,
     extra: &[String],
     cancel: &Cancel,
-) -> Result<Masks> {
+) -> Result<Found> {
     let index = indexed_text(lines);
     let text = &index.text;
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    let mut missed: HashSet<String> = HashSet::new();
-    for p in patterns() {
-        spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end())));
+    // Regeln stehen vor Modellfunden: bei Überschneidung zählt die erste Art.
+    let mut spans: Vec<(usize, usize, Kind)> = Vec::new();
+    let kinds = [Kind::Email, Kind::Bank, Kind::Telefon, Kind::Datum];
+    for (p, kind) in patterns().iter().zip(kinds) {
+        spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end(), kind)));
     }
-    spans.extend(id_label().captures_iter(text).flatten().filter_map(|c| c.name("value")).map(|m| (m.start(), m.end())));
+    spans.extend(id_label().captures_iter(text).flatten().filter_map(|c| c.name("value")).map(|m| (m.start(), m.end(), Kind::Nummer)));
     for term in extra {
         if let Some(p) = exact_pattern(term) {
-            spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end())));
+            spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end(), Kind::Begriff)));
         }
     }
+    let mut missed: HashSet<String> = HashSet::new();
     if !text.trim().is_empty() {
         for chunk in model_chunks(text.trim(), 1650, 220) {
             cancel.check()?;
-            for term in detector(&chunk)? {
-                let term = term.trim().to_string();
+            for finding in detector(&chunk)? {
+                let term = finding.text.trim().to_string();
                 let Some(p) = exact_pattern(&term) else { continue };
                 let hits: Vec<_> = p.find_iter(text).flatten().collect();
                 if hits.is_empty() {
                     missed.insert(term);
                 }
-                spans.extend(hits.iter().map(|m| (m.start(), m.end())));
+                spans.extend(hits.iter().map(|m| (m.start(), m.end(), finding.kind)));
             }
         }
     }
     let mut seen = HashSet::new();
-    let rects = index
-        .positions
-        .iter()
-        .filter(|(s, e, _)| spans.iter().any(|(lo, hi)| s < hi && e > lo))
-        .filter(|(_, _, r)| seen.insert(r.key()))
-        .map(|(_, _, r)| *r)
-        .collect();
-    Ok(Masks { rects, unmatched: missed.len() })
+    let mut out = Vec::new();
+    for (lo, hi, kind) in spans {
+        let covered: Vec<_> = index.positions.iter().filter(|(s, e, _, _)| *s < hi && *e > lo).collect();
+        let matched = text[lo..hi].split_whitespace().collect::<Vec<_>>().join(" ");
+        let key = normalize(&matched);
+        let mut row_ids: Vec<usize> = covered.iter().map(|c| c.3).collect();
+        row_ids.dedup();
+        for row in row_ids {
+            let mut rects = covered.iter().filter(|c| c.3 == row).map(|c| c.2);
+            let Some(first) = rects.next() else { continue };
+            let rect = rects.fold(first, |a, r| a.union(r));
+            if seen.insert(rect.key()) {
+                out.push(Hit { rect, text: matched.clone(), kind, key: key.clone() });
+            }
+        }
+    }
+    Ok(Found { hits: out, unmatched: missed.len() })
 }
 
 #[cfg(test)]
@@ -158,9 +181,12 @@ mod tests {
             .map(|(i, w)| Segment { text: w.to_string(), rect: Rect { left: i as f32 * 50.0, top: 0.0, right: i as f32 * 50.0 + 40.0, bottom: 10.0 } })
             .collect()
     }
-    fn masked(words: &[&str], extra: &[String]) -> Vec<Rect> {
+    fn found(words: &[&str], extra: &[String]) -> Vec<Hit> {
         let lines = vec![line(words)];
-        masks_for(&lines, &mut |_| Ok(vec![]), extra, &Cancel::default()).unwrap().rects
+        find_hits(&lines, &mut |_| Ok(vec![]), extra, &Cancel::default()).unwrap().hits
+    }
+    fn masked(words: &[&str], extra: &[String]) -> Vec<Rect> {
+        found(words, extra).into_iter().map(|h| h.rect).collect()
     }
 
     #[test]
@@ -177,20 +203,27 @@ mod tests {
         assert_eq!(rects.len(), 1);
         assert_eq!(rects[0].left, 50.0);
         assert_eq!(masked(&["Reg.-Nr.", "DE-38452"], &[]).len(), 1);
-        assert_eq!(masked(&["Registrierungsnummer:", "HRB", "120889"], &[]).len(), 2);
+        // Mehrteiliger Wert: eine Stelle über beide Wörter.
+        let r = masked(&["Registrierungsnummer:", "HRB", "120889"], &[]);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].left, r[0].right), (50.0, 140.0));
     }
 
     #[test]
     fn extra_terms_match_across_segments() {
         let extra = vec!["Maria Mustermann".to_string()];
-        assert_eq!(masked(&["Frau", "Maria", "Mustermann"], &extra).len(), 2);
+        let r = masked(&["Frau", "Maria", "Mustermann"], &extra);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].left, r[0].right), (50.0, 140.0));
     }
 
     #[test]
     fn model_terms_are_located_or_counted_as_unmatched() {
         let lines = vec![line(&["Herr", "Schulze", "kam"])];
-        let m = masks_for(&lines, &mut |_| Ok(vec!["Schulze".into(), "Erfunden".into()]), &[], &Cancel::default()).unwrap();
-        assert_eq!((m.rects.len(), m.unmatched), (1, 1));
+        let f = |text: &str| Finding { text: text.into(), kind: Kind::Person };
+        let m = find_hits(&lines, &mut |_| Ok(vec![f("Schulze"), f("Erfunden")]), &[], &Cancel::default()).unwrap();
+        assert_eq!((m.hits.len(), m.unmatched), (1, 1));
+        assert_eq!((m.hits[0].kind, m.hits[0].key.as_str()), (Kind::Person, "schulze"));
     }
 
     #[test]
@@ -207,6 +240,22 @@ mod tests {
         let cancel = Cancel::default();
         cancel.cancel();
         let lines = vec![line(&["Text"])];
-        assert!(masks_for(&lines, &mut |_| Ok(vec![]), &[], &cancel).is_err());
+        assert!(find_hits(&lines, &mut |_| Ok(vec![]), &[], &cancel).is_err());
+    }
+
+    #[test]
+    fn kinds_and_shared_keys_for_pseudonyms() {
+        let hits = found(&["Mail", "max@beispiel.de", "ID-Nr.", "AB-55019"], &[]);
+        assert!(hits.iter().any(|h| h.kind == Kind::Email));
+        assert!(hits.iter().any(|h| h.kind == Kind::Nummer && h.key == "ab55019"));
+        // Gleicher Name über zwei Zeilen: je Zeile eine Stelle, gleicher Schlüssel.
+        let mut second = line(&["Mustermann"]);
+        second[0].rect.top = 20.0;
+        second[0].rect.bottom = 30.0;
+        let lines = vec![line(&["Maria"]), second];
+        let extra = vec!["Maria Mustermann".to_string()];
+        let h = find_hits(&lines, &mut |_| Ok(vec![]), &extra, &Cancel::default()).unwrap().hits;
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0].key, h[1].key);
     }
 }

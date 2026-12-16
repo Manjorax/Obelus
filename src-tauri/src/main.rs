@@ -1,18 +1,26 @@
 // Kein Konsolenfenster unter Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use schwest_core::{ocr::Ocr, pages, redact, runtime, Cancel, Error};
+use schwest_core::marks::{Mark, Pseudonyms};
+use schwest_core::ocr::Ocr;
+use schwest_core::redact::{self, Analysis, Mode, Options, PageInfo, Stage, Word};
+use schwest_core::{pages, runtime, Cancel, Error};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+/// Geteilter Zustand der App.
 #[derive(Default)]
 struct Shared {
     cancel: Arc<Cancel>,
     busy: Mutex<bool>,
+    analyses: Arc<Mutex<HashMap<String, Analysis>>>,
+    pseudonyms: Arc<Mutex<Pseudonyms>>,
+    ocr: Mutex<Option<Arc<Ocr>>>,
 }
 
 #[derive(Serialize)]
@@ -29,6 +37,18 @@ struct Job {
     out_dir: String,
     terms: Vec<String>,
     searchable: bool,
+    mode: Mode,
+    /// true: erst prüfen, dann speichern. false: direkt speichern.
+    review: bool,
+}
+
+#[derive(Serialize)]
+struct Review {
+    pages: Vec<PageInfo>,
+    marks: Vec<Mark>,
+    words: Vec<Word>,
+    unmatched: usize,
+    blank_pages: usize,
 }
 
 fn resources(app: &AppHandle) -> PathBuf {
@@ -40,6 +60,22 @@ fn resources(app: &AppHandle) -> PathBuf {
 
 fn emit(app: &AppHandle, payload: serde_json::Value) {
     let _ = app.emit("job", payload);
+}
+
+fn pdfium(app: &AppHandle) -> Result<&'static schwest_core::Pdfium, Error> {
+    pages::shared_pdfium(Some(&resources(app)))
+}
+
+fn ocr(app: &AppHandle, shared: &Shared) -> Result<Arc<Ocr>, Error> {
+    let mut slot = shared.ocr.lock().map_err(|_| Error::msg("Interner Fehler."))?;
+    if let Some(o) = slot.as_ref() {
+        return Ok(o.clone());
+    }
+    let res = resources(app);
+    let lib = res.join(if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" });
+    let loaded = Arc::new(Ocr::load(&res.join("ocr"), &lib)?);
+    *slot = Some(loaded.clone());
+    Ok(loaded)
 }
 
 /// Dateien aus Pfaden: PDFs direkt, Ordner mit ihren PDFs (ohne Unterordner).
@@ -59,14 +95,11 @@ fn collect_pdfs(paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn describe(app: &AppHandle, paths: Vec<PathBuf>) -> Vec<FileInfo> {
-    let pdfium = pages::load_pdfium(Some(&resources(app))).ok();
+    let pdfium = pdfium(app).ok();
     collect_pdfs(&paths)
         .into_iter()
         .map(|p| {
-            let pages = pdfium
-                .as_ref()
-                .and_then(|pd| pages::open(pd, &p).ok().map(|d| d.pages().len() as u32))
-                .unwrap_or(0);
+            let pages = pdfium.and_then(|pd| pages::open(pd, &p).ok().map(|d| d.pages().len() as u32)).unwrap_or(0);
             FileInfo {
                 name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 size: p.metadata().map(|m| m.len()).unwrap_or(0),
@@ -111,9 +144,8 @@ fn open_path(path: String) -> Result<(), String> {
     if !p.exists() {
         return Err("Die Datei wurde nicht gefunden.".into());
     }
-    let (program, args): (&str, Vec<&str>) = if cfg!(windows) { ("explorer", vec![]) } else if cfg!(target_os = "macos") { ("open", vec![]) } else { ("xdg-open", vec![]) };
-    // Windows: explorer öffnet Dateien mit dem Standardprogramm.
-    std::process::Command::new(program).args(args).arg(&p).spawn().map(|_| ()).map_err(|e| format!("Öffnen fehlgeschlagen: {e}"))
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(program).arg(&p).spawn().map(|_| ()).map_err(|e| format!("Öffnen fehlgeschlagen: {e}"))
 }
 
 #[tauri::command]
@@ -121,34 +153,58 @@ fn cancel_job(state: State<Shared>) {
     state.cancel.cancel();
 }
 
-fn run_job(app: &AppHandle, job: Job, cancel: &Cancel) -> Result<(), Error> {
+fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
     let res = resources(app);
     let out_dir = PathBuf::from(&job.out_dir);
-    std::fs::create_dir_all(&out_dir).map_err(|e| Error::msg(format!("Der Speicherort ist nicht nutzbar: {e}")))?;
-
-    emit(app, json!({"kind": "status", "text": "Texterkennung wird geladen …"}));
-    let ort_lib = res.join(if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" });
-    let ocr = Ocr::load(&res.join("ocr"), &ort_lib)?;
-    let pdfium = pages::load_pdfium(Some(&res))?;
-
+    let cancel = shared.cancel.clone();
     let status = |text: String| emit(app, json!({"kind": "status", "text": text}));
-    let model = runtime::ensure_model(&runtime::model_directory(), runtime::MODEL_URL, runtime::MODEL_SIZE, runtime::MODEL_SHA256, cancel, &mut |p| {
+
+    status("Texterkennung wird geladen …".into());
+    let ocr = ocr(app, shared)?;
+    let pdfium = pdfium(app)?;
+    let model = runtime::ensure_model(&runtime::model_directory(), runtime::MODEL_URL, runtime::MODEL_SIZE, runtime::MODEL_SHA256, &cancel, &mut |p| {
         status(format!("Sprachmodell wird einmalig heruntergeladen · {p} %"))
     })?;
     status("Erkennung wird gestartet …".into());
     let server = res.join("llama_runtime").join(if cfg!(windows) { "llama-server.exe" } else { "llama-server" });
-    let gemma = runtime::start(&server, &model, cancel)?;
+    let gemma = runtime::start(&server, &model, &cancel)?;
 
-    let options = redact::Options { extra_terms: job.terms, searchable: job.searchable };
+    *shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))? = Pseudonyms::default();
+    let options = Options { extra_terms: job.terms.clone(), searchable: job.searchable, mode: job.mode };
     for file in &job.files {
         cancel.check()?;
-        let path = Path::new(file);
-        let result = redact::redact(&pdfium, &ocr, &gemma.endpoint, path, &out_dir, &options, cancel, &mut |stage, page, total| match stage {
-            redact::Stage::Detect => emit(app, json!({"kind": "page", "path": file, "page": page, "total": total})),
-            redact::Stage::Searchable => status(format!("Seite {page} von {total} wird durchsuchbar gemacht …")),
-        });
-        match result {
-            Ok(o) => emit(app, json!({"kind": "ok", "path": file, "output": o.output, "areas": o.areas, "unmatched": o.unmatched, "blank_pages": o.blank_pages})),
+        let progress = &mut |stage: Stage, page: usize, total: usize| match stage {
+            Stage::Detect => emit(app, json!({"kind": "page", "path": file, "page": page, "total": total})),
+            Stage::Write => emit(app, json!({"kind": "writing", "path": file, "page": page, "total": total})),
+            Stage::Searchable => status(format!("Seite {page} von {total} wird durchsuchbar gemacht …")),
+        };
+        let analysis = match redact::analyze(pdfium, &ocr, &gemma.endpoint, Path::new(file), &job.terms, &cancel, progress) {
+            Ok(a) => a,
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => {
+                emit(app, json!({"kind": "error", "path": file, "message": e.to_string()}));
+                continue;
+            }
+        };
+        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "blank_pages": analysis.blank_pages});
+        if job.review {
+            shared.analyses.lock().map_err(|_| Error::msg("Interner Fehler."))?.insert(file.clone(), analysis);
+            let mut event = summary;
+            event["kind"] = json!("analyzed");
+            emit(app, event);
+            continue;
+        }
+        let exported = {
+            let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))?;
+            redact::export(pdfium, &ocr, Path::new(file), &out_dir, &analysis.marks, &options, &mut pseudonyms, &cancel, progress)
+        };
+        match exported {
+            Ok(o) => {
+                let mut event = summary;
+                event["kind"] = json!("ok");
+                event["output"] = json!(o.output);
+                emit(app, event);
+            }
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(e) => emit(app, json!({"kind": "error", "path": file, "message": e.to_string()})),
         }
@@ -158,6 +214,7 @@ fn run_job(app: &AppHandle, job: Job, cancel: &Cancel) -> Result<(), Error> {
 
 #[tauri::command]
 fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), String> {
+    std::fs::create_dir_all(&job.out_dir).map_err(|e| format!("Der Speicherort ist nicht nutzbar: {e}"))?;
     {
         let mut busy = state.busy.lock().map_err(|_| "Interner Fehler.")?;
         if *busy {
@@ -165,20 +222,78 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
         }
         *busy = true;
     }
-    let cancel = state.cancel.clone();
-    cancel.reset();
+    state.cancel.reset();
     std::thread::spawn(move || {
-        let outcome = run_job(&app, job, &cancel);
-        match outcome {
+        let shared = app.state::<Shared>();
+        match run_job(&app, &shared, job) {
             Ok(()) => emit(&app, json!({"kind": "done"})),
             Err(Error::Cancelled) => emit(&app, json!({"kind": "cancelled"})),
             Err(e) => emit(&app, json!({"kind": "blocked", "message": e.to_string()})),
         }
-        if let Ok(mut busy) = app.state::<Shared>().busy.lock() {
-            *busy = false;
-        }
+        let finished = shared.busy.lock().map(|mut busy| *busy = false);
+        drop(finished);
     });
     Ok(())
+}
+
+/// Daten für die Prüfansicht einer analysierten Datei.
+#[tauri::command]
+fn get_review(state: State<Shared>, path: String) -> Result<Review, String> {
+    let map = state.analyses.lock().map_err(|_| "Interner Fehler.")?;
+    let a = map.get(&path).ok_or("Diese Datei wurde noch nicht geprüft. Bitte zuerst schwärzen starten.")?;
+    Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages })
+}
+
+#[tauri::command]
+async fn preview_page(app: AppHandle, path: String, page: usize, width: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pdfium = pdfium(&app).map_err(|e| e.to_string())?;
+        redact::preview_data_url(pdfium, Path::new(&path), page, width.clamp(300, 1800)).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Sucht einen Begriff im erkannten Text und liefert zusätzliche Stellen.
+#[tauri::command]
+fn search_marks(state: State<Shared>, path: String, term: String, first_id: u32) -> Result<Vec<Mark>, String> {
+    let map = state.analyses.lock().map_err(|_| "Interner Fehler.")?;
+    let a = map.get(&path).ok_or("Diese Datei wurde noch nicht geprüft.")?;
+    Ok(redact::find_text(a, &term, first_id))
+}
+
+#[derive(Deserialize)]
+struct ExportRequest {
+    path: String,
+    out_dir: String,
+    marks: Vec<Mark>,
+    searchable: bool,
+    mode: Mode,
+}
+
+#[derive(Serialize)]
+struct Exported {
+    output: String,
+    areas: usize,
+}
+
+/// Erzeugt die Ausgabe-PDF aus den (geprüften) Stellen.
+#[tauri::command]
+async fn export_file(app: AppHandle, request: ExportRequest) -> Result<Exported, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let out_dir = PathBuf::from(&request.out_dir);
+        std::fs::create_dir_all(&out_dir).map_err(|e| format!("Der Speicherort ist nicht nutzbar: {e}"))?;
+        let ocr = ocr(&app, &shared).map_err(|e| e.to_string())?;
+        let pdfium = pdfium(&app).map_err(|e| e.to_string())?;
+        let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode };
+        let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| "Interner Fehler.".to_string())?;
+        let o = redact::export(pdfium, &ocr, Path::new(&request.path), &out_dir, &request.marks, &options, &mut pseudonyms, &Cancel::default(), &mut |_, _, _| {})
+            .map_err(|e| e.to_string())?;
+        Ok(Exported { output: o.output.to_string_lossy().into_owned(), areas: o.areas })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn main() {
@@ -186,7 +301,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, cancel_job, start_job
+            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, cancel_job, start_job,
+            get_review, preview_page, search_marks, export_file
         ])
         .run(tauri::generate_context!())
         .expect("Schwest konnte nicht gestartet werden");

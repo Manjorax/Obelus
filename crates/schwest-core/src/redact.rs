@@ -1,43 +1,84 @@
-//! Ablauf je PDF: rendern, Text erkennen, Fundstellen schwärzen, neue PDF aus Seitenbildern schreiben.
+//! Ablauf je PDF in zwei Schritten: erst analysieren (Stellen finden, prüfen lassen), dann ausgeben.
 use crate::geom::{Lines, Rect, Segment};
-use crate::llm::Detector;
+use crate::llm::{Detector, Finding};
+use crate::marks::{normalize, Kind, Mark, Pseudonyms};
 use crate::ocr::Ocr;
+use crate::paint;
 use crate::pdfout::ImagePdf;
-use crate::rules::masks_for;
+use crate::rules::{exact_pattern, find_hits, indexed_text};
 use crate::{pages, Cancel, Error, Result};
 use pdfium_render::prelude::Pdfium;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Schwarze Flächen.
+    #[default]
+    Redact,
+    /// Platzhalter wie „Person 1“.
+    Pseudonymize,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub extra_terms: Vec<String>,
     pub searchable: bool,
+    pub mode: Mode,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Stage {
     Detect,
+    Write,
     Searchable,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct PageInfo {
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Erkanntes Wort oder Textstück: Kandidat zum Nachschwärzen per Klick.
+#[derive(Clone, Debug, Serialize)]
+pub struct Word {
+    pub page: u32,
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub text: String,
+}
+
+/// Ergebnis der Analyse einer PDF, bereit zur Prüfung.
+#[derive(Clone, Debug)]
+pub struct Analysis {
+    pub source: PathBuf,
+    pub pages: Vec<PageInfo>,
+    pub marks: Vec<Mark>,
+    pub words: Vec<Word>,
+    pub unmatched: usize,
+    pub blank_pages: usize,
 }
 
 #[derive(Debug)]
 pub struct Outcome {
     pub output: PathBuf,
     pub areas: usize,
-    pub unmatched: usize,
-    pub blank_pages: usize,
 }
 
 const PAD: f32 = 4.0;
 
 /// Freier Ausgabename: `name_geschwaerzt.pdf`, danach `name_geschwaerzt (2).pdf` usw. Legt die Datei an.
-fn reserve_target(dir: &Path, source: &Path) -> Result<PathBuf> {
+fn reserve_target(dir: &Path, source: &Path, suffix_word: &str) -> Result<PathBuf> {
     let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "datei".into());
     for n in 1..=10_000 {
         let suffix = if n == 1 { String::new() } else { format!(" ({n})") };
-        let candidate = dir.join(format!("{stem}_geschwaerzt{suffix}.pdf"));
+        let candidate = dir.join(format!("{stem}_{suffix_word}{suffix}.pdf"));
         match OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(_) => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -47,13 +88,118 @@ fn reserve_target(dir: &Path, source: &Path) -> Result<PathBuf> {
     Err(Error::msg("Für die Ausgabe konnte kein freier Dateiname vergeben werden."))
 }
 
-pub fn redact(
+/// Seiten erkennen, Stellen suchen. Schreibt nichts auf die Platte.
+pub fn analyze(
     pdfium: &Pdfium,
     ocr: &Ocr,
     detector: &dyn Detector,
     source: &Path,
+    extra: &[String],
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(Stage, usize, usize),
+) -> Result<Analysis> {
+    let document = pages::open(pdfium, source)?;
+    let total = document.pages().len() as usize;
+    if total == 0 {
+        return Err(Error::msg("Die PDF enthält keine Seiten."));
+    }
+    let mut detect = |text: &str| -> Result<Vec<Finding>> { detector.detect(text) };
+    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], unmatched: 0, blank_pages: 0 };
+    let mut next_id = 1u32;
+    for (index, page) in document.pages().iter().enumerate() {
+        cancel.check()?;
+        progress(Stage::Detect, index + 1, total);
+        let (width, height) = (page.width().value, page.height().value);
+        if width.min(height) <= 0.0 {
+            return Err(Error::msg("Die PDF enthält eine Seite ohne gültige Größe."));
+        }
+        analysis.pages.push(PageInfo { width, height });
+        let scale = pages::scale_for(width, height);
+        let image = pages::render(&page, scale)?;
+        let native: Lines = pages::native_lines(&page)?;
+        let scanned = ocr.lines(&image, scale, &native)?;
+        if native.is_empty() && scanned.is_empty() {
+            analysis.blank_pages += 1;
+        }
+        for lines in [&native, &scanned] {
+            for seg in lines.iter().flatten() {
+                analysis.words.push(Word { page: index as u32, left: seg.rect.left, top: seg.rect.top, right: seg.rect.right, bottom: seg.rect.bottom, text: seg.text.clone() });
+            }
+            let found = find_hits(lines, &mut detect, extra, cancel)?;
+            analysis.unmatched += found.unmatched;
+            for hit in found.hits {
+                if analysis.marks.iter().any(|m| m.page == index as u32 && m.rect().key() == hit.rect.key()) {
+                    continue;
+                }
+                analysis.marks.push(Mark {
+                    id: next_id, page: index as u32, left: hit.rect.left, top: hit.rect.top, right: hit.rect.right, bottom: hit.rect.bottom,
+                    text: hit.text, kind: hit.kind, key: hit.key, manual: false,
+                });
+                next_id += 1;
+            }
+        }
+    }
+    Ok(analysis)
+}
+
+/// Seitenvorschau für die Prüfansicht (ohne Schwärzung, damit man das Original beurteilen kann).
+pub fn preview(pdfium: &Pdfium, source: &Path, page: usize, max_width_px: u32) -> Result<pages::Image> {
+    let document = pages::open(pdfium, source)?;
+    let p = document.pages().get(page as u16).map_err(|_| Error::msg("Die Seite existiert nicht."))?;
+    let scale = (max_width_px as f32 / p.width().value).clamp(0.2, 3.0);
+    pages::render(&p, scale)
+}
+
+/// Sucht einen Begriff in allen erkannten Wörtern und liefert Stellen (Kind::Begriff) ab `first_id`.
+pub fn find_text(analysis: &Analysis, term: &str, first_id: u32) -> Vec<Mark> {
+    let Some(pattern) = exact_pattern(term) else { return vec![] };
+    let mut out = Vec::new();
+    for page in 0..analysis.pages.len() as u32 {
+        let lines: Lines = {
+            // Wörter einer Seite zu einer Zeile pro Wort-Reihe gruppieren: gleiche Zeile = ähnliche Oberkante.
+            let mut rows: Vec<Vec<Segment>> = Vec::new();
+            for w in analysis.words.iter().filter(|w| w.page == page) {
+                let rect = Rect { left: w.left, top: w.top, right: w.right, bottom: w.bottom };
+                let tol = (w.bottom - w.top) / 2.0;
+                match rows.iter_mut().find(|r| (r[0].rect.top - w.top).abs() < tol) {
+                    Some(r) => r.push(Segment { text: w.text.clone(), rect }),
+                    None => rows.push(vec![Segment { text: w.text.clone(), rect }]),
+                }
+            }
+            rows
+        };
+        let index = indexed_text(&lines);
+        for m in pattern.find_iter(&index.text).flatten() {
+            let covered: Vec<_> = index.positions.iter().filter(|(s, e, _, _)| *s < m.end() && *e > m.start()).collect();
+            let mut rows: Vec<usize> = covered.iter().map(|c| c.3).collect();
+            rows.dedup();
+            let matched = m.as_str().split_whitespace().collect::<Vec<_>>().join(" ");
+            for row in rows {
+                let mut rects = covered.iter().filter(|c| c.3 == row).map(|c| c.2);
+                let Some(first) = rects.next() else { continue };
+                let rect = rects.fold(first, |a, r| a.union(r));
+                let exists = analysis.marks.iter().any(|x| x.page == page && x.rect().key() == rect.key());
+                if !exists && !out.iter().any(|x: &Mark| x.page == page && x.rect().key() == rect.key()) {
+                    out.push(Mark {
+                        id: first_id + out.len() as u32, page, left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+                        text: matched.clone(), kind: Kind::Begriff, key: normalize(&matched), manual: true,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Schreibt die Ausgabe-PDF mit den übergebenen Stellen. Neue Seitenbilder, keine Reste des Originals.
+pub fn export(
+    pdfium: &Pdfium,
+    ocr: &Ocr,
+    source: &Path,
     dir: &Path,
+    marks: &[Mark],
     options: &Options,
+    pseudonyms: &mut Pseudonyms,
     cancel: &Cancel,
     progress: &mut dyn FnMut(Stage, usize, usize),
 ) -> Result<Outcome> {
@@ -64,50 +210,40 @@ pub fn redact(
     }
     let temp = tempfile::Builder::new().suffix(".part").tempfile_in(dir)?;
     let mut pdf = ImagePdf::new(BufWriter::new(File::create(temp.path())?))?;
-    let (mut areas, mut unmatched, mut blank) = (0usize, 0usize, 0usize);
-    let mut detect = |text: &str| detector.detect(text);
-
     for (index, page) in document.pages().iter().enumerate() {
         cancel.check()?;
-        progress(Stage::Detect, index + 1, total);
+        progress(Stage::Write, index + 1, total);
         let (width, height) = (page.width().value, page.height().value);
-        if width.min(height) <= 0.0 {
-            return Err(Error::msg("Die PDF enthält eine Seite ohne gültige Größe."));
-        }
         let scale = pages::scale_for(width, height);
         let mut image = pages::render(&page, scale)?;
-        let native: Lines = pages::native_lines(&page)?;
-        let scanned = ocr.lines(&image, scale, &native)?;
-        if native.is_empty() && scanned.is_empty() {
-            blank += 1;
-        }
-        let mut rects: Vec<Rect> = Vec::new();
-        for lines in [&native, &scanned] {
-            let masks = masks_for(lines, &mut detect, &options.extra_terms, cancel)?;
-            unmatched += masks.unmatched;
-            for r in masks.rects {
-                if !rects.iter().any(|x| x.key() == r.key()) {
-                    rects.push(r);
+        let mut masks = Vec::new();
+        for mark in marks.iter().filter(|m| m.page as usize == index) {
+            let (l, t) = ((mark.left * scale).floor() as i64 - PAD as i64, (mark.top * scale).floor() as i64 - PAD as i64);
+            let (r, b) = ((mark.right * scale).ceil() as i64 + PAD as i64, (mark.bottom * scale).ceil() as i64 + PAD as i64);
+            match options.mode {
+                Mode::Redact => paint::black_box(&mut image, l, t, r, b),
+                Mode::Pseudonymize => {
+                    let key = if mark.kind == Kind::Manuell { format!("manuell-{}", mark.id) } else { mark.key.clone() };
+                    let label = pseudonyms.label(mark.kind, &key);
+                    paint::label_box(&mut image, l, t, r, b, &label);
                 }
             }
-        }
-        areas += rects.len();
-        let mut masks = Vec::new();
-        for r in &rects {
-            let (l, t) = ((r.left * scale).floor() as i64 - PAD as i64, (r.top * scale).floor() as i64 - PAD as i64);
-            let (rt, b) = ((r.right * scale).ceil() as i64 + PAD as i64, (r.bottom * scale).ceil() as i64 + PAD as i64);
-            image.blacken(l, t, rt, b);
-            masks.push(Rect { left: l as f32 / scale, top: t as f32 / scale, right: (rt + 1) as f32 / scale, bottom: (b + 1) as f32 / scale });
+            masks.push(Rect { left: l as f32 / scale, top: t as f32 / scale, right: (r + 1) as f32 / scale, bottom: (b + 1) as f32 / scale });
         }
         let mut text: Vec<Segment> = Vec::new();
         if options.searchable {
             cancel.check()?;
             progress(Stage::Searchable, index + 1, total);
+            let full = Rect { left: 0.0, top: 0.0, right: width, bottom: height };
             for row in ocr.lines(&image, scale, &Vec::new())? {
-                let seg = &row[0];
-                let rect = seg.rect.within(width, height);
-                let clean = seg.text.split_whitespace().collect::<Vec<_>>().join(" ");
-                if !rect.is_empty() && !clean.is_empty() && !masks.iter().any(|m| rect.intersects(m)) {
+                // Wörter einer Zeile zu einem Stück verbinden, ohne Wörter unter Schwärzungen.
+                let words: Vec<&Segment> = row.iter().filter(|s| !masks.iter().any(|m| s.rect.intersects(m))).collect();
+                if words.is_empty() {
+                    continue;
+                }
+                let rect = words.iter().skip(1).fold(words[0].rect, |a, s| a.union(s.rect)).within(full.right, full.bottom);
+                let clean = words.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+                if !rect.is_empty() && !clean.trim().is_empty() {
                     text.push(Segment { text: clean, rect });
                 }
             }
@@ -117,10 +253,39 @@ pub fn redact(
     drop(document);
     pdf.finish()?;
     cancel.check()?;
-    let target = reserve_target(dir, source)?;
+    let word = if options.mode == Mode::Pseudonymize { "pseudonymisiert" } else { "geschwaerzt" };
+    let target = reserve_target(dir, source, word)?;
     if let Err(e) = temp.persist(&target) {
         let _ = fs::remove_file(&target);
         return Err(Error::msg(format!("Ausgabe nicht speicherbar: {e}")));
     }
-    Ok(Outcome { output: target, areas, unmatched, blank_pages: blank })
+    Ok(Outcome { output: target, areas: marks.len() })
+}
+
+/// Alles in einem Schritt, ohne Prüfung: analysieren und mit allen gefundenen Stellen ausgeben.
+pub fn redact(
+    pdfium: &Pdfium,
+    ocr: &Ocr,
+    detector: &dyn Detector,
+    source: &Path,
+    dir: &Path,
+    options: &Options,
+    pseudonyms: &mut Pseudonyms,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(Stage, usize, usize),
+) -> Result<(Analysis, Outcome)> {
+    let analysis = analyze(pdfium, ocr, detector, source, &options.extra_terms, cancel, progress)?;
+    let outcome = export(pdfium, ocr, source, dir, &analysis.marks, options, pseudonyms, cancel, progress)?;
+    Ok((analysis, outcome))
+}
+
+/// Seitenvorschau als JPEG-Datenadresse für die Oberfläche.
+pub fn preview_data_url(pdfium: &Pdfium, source: &Path, page: usize, max_width_px: u32) -> Result<String> {
+    use base64::Engine;
+    let image = preview(pdfium, source, page, max_width_px)?;
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 82)
+        .encode(&image.rgb, image.width as u16, image.height as u16, jpeg_encoder::ColorType::Rgb)
+        .map_err(|e| Error::msg(format!("Vorschau nicht kodierbar: {e}")))?;
+    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
 }
