@@ -7,6 +7,7 @@ on:
     paths:
       - "**.py"
       - "requirements*.txt"
+      - "Schwest.spec"
       - ".github/workflows/windows.yml"
 
 permissions:
@@ -30,9 +31,7 @@ jobs:
       - run: python -m pip install -r requirements-build.txt
       - run: python smoke_test.py
       - name: Build Windows executable
-        run: >
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Schwest
-          --collect-all rapidocr_onnxruntime --collect-binaries onnxruntime schwest.py
+        run: python -m PyInstaller --noconfirm --clean Schwest.spec
       - name: Test packaged executable
         shell: pwsh
         run: |
@@ -47,8 +46,15 @@ jobs:
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         run: |
-          if ((Get-Item 'dist/Schwest.exe').Length -ge 100MB) {
-            throw 'The executable exceeds the GitHub per-file limit.'
+          $size = (Get-Item 'dist/Schwest.exe').Length
+          Write-Host "Schwest.exe: $size bytes"
+          if ($size -ge 100MB) {
+            git lfs install --local
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git lfs track 'Schwest.exe'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git add -- .gitattributes
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           Copy-Item 'dist/Schwest.exe' 'Schwest.exe'
           git config user.name 'github-actions[bot]'
