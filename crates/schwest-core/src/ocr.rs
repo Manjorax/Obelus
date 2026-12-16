@@ -22,11 +22,41 @@ const BOX_THRESHOLD: f32 = 0.5;
 const UNCLIP_RATIO: f32 = 1.6;
 const TEXT_SCORE: f32 = 0.5;
 const REC_HEIGHT: usize = 48;
+/// Zeilen mit geringerer Sicherheit gelten als unsicher gelesen (Handschrift, Stempel, schlechter Scan).
+pub const UNCERTAIN_SCORE: f32 = 0.94;
 
 struct Engines {
     detector: Session,
     recognizer: Session,
     alphabet: Vec<String>,
+}
+
+/// Art einer Stelle, die die Erkennung nicht sicher lesen konnte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlagKind {
+    /// Schrift erkannt, aber nicht lesbar (oft Handschrift, Unterschrift, Stempel).
+    Unreadable,
+    /// Text gelesen, aber mit geringer Sicherheit.
+    Uncertain,
+    /// Tinte ohne erkannte Schrift (Unterschrift, Paraphe, Stempel, Skizze).
+    Ink,
+}
+
+/// Stelle auf der Seite (Punkte, oben links), die man von Hand prüfen sollte.
+#[derive(Clone, Copy, Debug)]
+pub struct Flag {
+    pub rect: Rect,
+    pub kind: FlagKind,
+    pub score: f32,
+}
+
+/// Ergebnis der Seitenerkennung: Zeilen und unsichere Stellen.
+#[derive(Default)]
+pub struct Scan {
+    pub lines: Lines,
+    pub flags: Vec<Flag>,
+    /// Sicherheit der Erkennung je Zeile in `lines` (0 bis 1).
+    pub scores: Vec<f32>,
 }
 
 pub struct Ocr {
@@ -313,7 +343,7 @@ impl Ocr {
             .collect())
     }
 
-    fn recognize(engines: &mut Engines, image: &Image, area: PxBox) -> Result<Vec<(String, PxBox)>> {
+    fn recognize(engines: &mut Engines, image: &Image, area: PxBox) -> Result<(Vec<(String, PxBox)>, f32)> {
         let (aw, ah) = match area.tilt {
             Some((_, hw, hh)) => ((2.0 * hw).max(1.0), (2.0 * hh).max(1.0)),
             None => ((area.right - area.left).max(1.0), (area.bottom - area.top).max(1.0)),
@@ -329,9 +359,9 @@ impl Ocr {
         }
         let (chars, score) = ctc_decode(probs, steps, classes, &engines.alphabet);
         if score < TEXT_SCORE {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), score));
         }
-        Ok(words_from_chars(&chars, steps)
+        let words = words_from_chars(&chars, steps)
             .into_iter()
             .map(|(text, from, to)| {
                 let (f, t) = (from / steps as f32, to / steps as f32);
@@ -356,12 +386,18 @@ impl Ocr {
                 };
                 (text, word)
             })
-            .collect())
+            .collect();
+        Ok((words, score))
     }
 
     /// Erkennt Zeilen. Zeilen, die vorhandenem PDF-Text entsprechen, werden ausgelassen.
     pub fn lines(&self, image: &Image, scale: f32, native: &Lines) -> Result<Lines> {
-        let Some(engines) = &self.engines else { return Ok(Vec::new()) };
+        Ok(self.scan(image, scale, native)?.lines)
+    }
+
+    /// Wie `lines`, meldet zusätzlich Stellen, die nicht oder nur unsicher gelesen wurden.
+    pub fn scan(&self, image: &Image, scale: f32, native: &Lines) -> Result<Scan> {
+        let Some(engines) = &self.engines else { return Ok(Scan::default()) };
         let mut engines = engines.lock().map_err(|_| Error::msg("OCR ist nicht verfügbar."))?;
         let mut boxes = Self::detect(&mut engines, image)?;
         // Lesereihenfolge: von oben nach unten, bei gleicher Zeile von links nach rechts.
@@ -377,18 +413,34 @@ impl Ocr {
                 (normalized(&text), row.iter().skip(1).fold(row[0].rect, |a, s| a.union(s.rect)))
             })
             .collect();
+        let mut covered: Vec<Rect> = boxes
+            .iter()
+            .map(|b| Rect { left: b.left / scale, top: b.top / scale, right: b.right / scale, bottom: b.bottom / scale })
+            .collect();
+        covered.extend(native.iter().flatten().map(|s| s.rect));
         let mut rows = Vec::new();
+        let mut flags = Vec::new();
+        let mut scores = Vec::new();
         for b in boxes {
-            let words = Self::recognize(&mut engines, image, b)?;
+            let (words, score) = Self::recognize(&mut engines, image, b)?;
             let line = words.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ");
             let key = normalized(&line);
+            let line_rect = Rect { left: b.left / scale, top: b.top / scale, right: b.right / scale, bottom: b.bottom / scale };
+            let on_native_text = native_keys.iter().any(|(_, r)| line_rect.intersects(r));
             if key.is_empty() {
+                // Schrift gefunden, aber nicht lesbar. Nur kleine Flecken (Rauschen) ausnehmen.
+                if !on_native_text && b.bottom - b.top >= 6.0 && b.right - b.left >= 12.0 {
+                    flags.push(Flag { rect: line_rect, kind: FlagKind::Unreadable, score });
+                }
                 continue;
             }
-            let line_rect = Rect { left: b.left / scale, top: b.top / scale, right: b.right / scale, bottom: b.bottom / scale };
             if native_keys.iter().any(|(k, r)| *k == key && line_rect.intersects(r)) {
                 continue;
             }
+            if score < UNCERTAIN_SCORE && !on_native_text {
+                flags.push(Flag { rect: line_rect, kind: FlagKind::Uncertain, score });
+            }
+            scores.push(score);
             rows.push(
                 words
                     .into_iter()
@@ -396,7 +448,10 @@ impl Ocr {
                     .collect(),
             );
         }
-        Ok(rows)
+        for rect in crate::ink::blobs(image, scale, &covered) {
+            flags.push(Flag { rect, kind: FlagKind::Ink, score: 0.0 });
+        }
+        Ok(Scan { lines: rows, flags, scores })
     }
 }
 

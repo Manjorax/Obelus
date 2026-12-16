@@ -5,6 +5,9 @@ const $ = (id) => document.getElementById(id);
 const KIND = { person: "Person", adresse: "Adresse", datum: "Datum", telefon: "Telefon", email: "E-Mail", bank: "Konto",
   nummer: "Nummer", gesundheit: "Gesundheit", begriff: "Begriff", sonstiges: "Angabe", manuell: "Eigene Stelle" };
 
+// Stellen, die die Erkennung nicht sicher lesen konnte (Handschrift, Unterschrift, Stempel).
+const ATT = { unlesbar: "Schrift nicht lesbar (Handschrift?)", unsicher: "Unsicher gelesen (Handschrift?)", tinte: "Tinte ohne Text (Unterschrift?)" };
+
 let state = null;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -70,6 +73,13 @@ function drawOverlay() {
     b.dataset.word = JSON.stringify({ left: w.left, top: w.top, right: w.right, bottom: w.bottom, text: w.text });
     nodes.push(b);
   }
+  for (const a of (data.attention || []).filter((x) => x.page === page)) {
+    const b = box(a, `att ${a.kind}`);
+    b.setAttribute("aria-label", `${ATT[a.kind]}. Zum Schwärzen anklicken.`);
+    b.append(el("span", { className: "tag", textContent: ATT[a.kind] }));
+    b.addEventListener("click", () => addManual({ left: a.left, top: a.top, right: a.right, bottom: a.bottom }));
+    nodes.push(b);
+  }
   for (const m of state.marks.filter((x) => x.page === page)) {
     const b = box(m, `mk${m.on ? "" : " off"}`);
     b.dataset.id = m.id;
@@ -93,7 +103,9 @@ function toggle(id, on) {
 function renderList() {
   const sorted = [...state.marks].sort((a, b) => a.page - b.page || a.top - b.top || a.left - b.left);
   const verb = state.pseudonymize ? "ersetzt" : "geschwärzt";
-  const unclear = [state.data.unmatched && `${state.data.unmatched} Modellfunde ohne Position`,
+  const attention = (state.data.attention || []).length;
+  const unclear = [attention && `${attention} Stellen mit unsicherer Erkennung (gelb gestrichelt, Handschrift oder Unterschrift möglich): bitte prüfen und bei Bedarf anklicken`,
+    state.data.unmatched && `${state.data.unmatched} Modellfunde ohne Position`,
     state.data.blank_pages && `${state.data.blank_pages} Seiten ohne erkannten Text`].filter(Boolean);
   $("review-summary").textContent = `${activeCount()} von ${sorted.length} Stellen werden ${verb}.${unclear.length ? " " + unclear.join(", ") + "." : ""}`;
   $("review-save").disabled = state.saving;

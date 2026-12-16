@@ -68,7 +68,8 @@ Mit **Ergebnis durchsuchbar machen** (in den Einstellungen) erzeugt Schwest zus�
 > [!WARNING]
 > Die automatische Erkennung kann Inhalte übersehen oder zu viel schwärzen. Prüfe jedes Ergebnis, bevor du es weitergibst.
 
-- Schwierig sind Handschrift, schlecht lesbare Scans, kleine Schrift und ungewöhnliche Layouts.
+- Handschrift wird nicht zuverlässig gelesen (auf deutschen Beispielzeilen 12 % Zeichenfehler, Umlaute meist falsch) und deshalb nicht automatisch geschwärzt. Die Prüfansicht markiert unsicher gelesene Stellen, nicht lesbare Schrift und Unterschriften gelb gestrichelt; ein Klick schwärzt sie. Zahlen und Grenzen: [docs/HANDSCHRIFT.md](docs/HANDSCHRIFT.md).
+- Schwierig sind außerdem schlecht lesbare Scans, kleine Schrift und ungewöhnliche Layouts.
 - Die Zahl der geschwärzten Stellen zählt Flächen, nicht sensible Angaben.
 - Seiten ohne erkannten Text und Modellvorschläge ohne zuordenbare Fundstelle erscheinen im Status der jeweiligen Datei.
 - Passwortgeschützte PDFs werden übersprungen und als Fehler gemeldet.
