@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from ollama_setup import prepare
 from openai_backend import OpenAIEndpoint
-from redaction import Cancelled, MODELS, make_ocr, redact
+from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
 
 
 class App:
@@ -96,7 +96,7 @@ class App:
         self.setup_button.grid(row=1, column=2, columnspan=2, sticky="ew")
         self.model_label = ttk.Label(options, text="Lokales Modell")
         self.model_label.grid(row=2, column=0, sticky="w")
-        self.models = ttk.Combobox(options, textvariable=self.model, values=MODELS, state="readonly")
+        self.models = ttk.Combobox(options, textvariable=self.model, values=MODELS, state="normal")
         self.models.grid(row=2, column=1, sticky="ew", padx=(0, 6))
         self.endpoint_note = ttk.Label(options)
         self.endpoint_note.grid(row=2, column=1, columnspan=3, sticky="w")
@@ -221,7 +221,18 @@ class App:
         dialog.grab_set()
         dialog.wait_window()
 
+    def validate_ollama_model(self):
+        try:
+            model = Ollama(self.model.get()).model
+            self.model.set(model)
+            return True
+        except ValueError as exc:
+            messagebox.showerror("Ungültiges Ollama-Modell", str(exc))
+            return False
+
     def setup(self):
+        if not self.validate_ollama_model():
+            return
         self.cancel.clear()
         self.set_running(True)
         threading.Thread(target=self.process, args=((), None, self.model.get(), (), None),
@@ -241,7 +252,10 @@ class App:
             messagebox.showerror("Ausgabeordner", str(exc))
             return
         backend = None
-        if self.provider.get() != "Ollama lokal":
+        if self.provider.get() == "Ollama lokal":
+            if not self.validate_ollama_model():
+                return
+        else:
             try:
                 backend = OpenAIEndpoint(*self.endpoint_settings)
             except ValueError:
@@ -339,7 +353,7 @@ class App:
         self.running = running
         for button in [*self.buttons, self.start_button]:
             button.configure(state="disabled" if running else "normal")
-        self.models.configure(state="disabled" if running else "readonly")
+        self.models.configure(state="disabled" if running else "normal")
         self.providers.configure(state="disabled" if running else "readonly")
         self.stop_button.configure(state="normal" if running else "disabled")
 
