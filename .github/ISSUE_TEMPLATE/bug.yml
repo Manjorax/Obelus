@@ -1,0 +1,38 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Bitte keine echten, vertraulichen Dokumente anhängen.**"
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Beschreibe Fehler und erwartetes Verhalten.
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      placeholder: "1. ...\n2. ..."
+  - type: input
+    id: version
+    attributes:
+      label: Schwest-Version / Release
+  - type: input
+    id: system
+    attributes:
+      label: Windows-Version und RAM
+      placeholder: Windows 11, 16 GB
+  - type: dropdown
+    id: anbieter
+    attributes:
+      label: Modellanbieter
+      options: [Mitgeliefertes Modell (Standard), Ollama lokal, Eigener OpenAI-Endpunkt]
+  - type: textarea
+    id: status
+    attributes:
+      label: Statusmeldung oder Fehlertext
+      render: text
