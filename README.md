@@ -34,6 +34,8 @@ _Vorschau der Oberfläche mit Beispieldaten._
 - **Stapelverarbeitung:** mehrere PDFs oder ganze Ordner in einem Durchgang.
 - **Text- und Scan-PDFs:** Dokumente mit Textebene ebenso wie Bild-PDFs aus dem Scanner. Die Schrifterkennung (OCR) läuft lokal.
 - **Erkennung sensibler Angaben:** ein Sprachmodell plus feste Regeln für bekannte Beschriftungen wie ID-, Registrierungs- und Vorgangsnummern. Eigene Begriffe lassen sich ergänzen.
+- **Prüfen vor dem Speichern:** In der Prüfansicht sehen Sie jede gefundene Stelle, können Treffer wieder entfernen und weitere per Klick auf ein Wort, Rechteck oder Suchbegriff ergänzen. Erst danach entsteht die neue PDF.
+- **Pseudonymisieren (optional):** Statt schwarzer Flächen setzt Schwest Platzhalter wie „Person 1“ ein. Gleiche Angaben bekommen in allen Dateien desselben Durchgangs denselben Platzhalter. Der Schalter steht in den Einstellungen und ist standardmäßig aus.
 - **Dauerhafte Schwärzung:** Die Ausgabe enthält nur neu erzeugte Seitenbilder. Der geschwärzte Inhalt ist nicht mehr im PDF enthalten.
 - **Lokal zuerst:** Nach dem einmaligen Modell-Download arbeitet Schwest offline.
 - **Originale bleiben unverändert:** Ergebnisse landen als `*_geschwaerzt.pdf` in einem eigenen Ausgabeordner.
@@ -51,8 +53,9 @@ Schwest bringt alles Nötige mit, auch llama.cpp. Eine Einrichtung oder ein eige
 
 1. PDFs oder einen Ordner auf das Fenster ziehen oder über **PDFs auswählen** bzw. **Ganzen Ordner auswählen** hinzufügen.
 2. Optional unter **Einstellungen → Zusätzlich schwärzen** bekannte Namen und andere Begriffe, durch Kommas getrennt, ergänzen.
-3. **Schwärzen** anklicken.
-4. Ergebnisse mit **Öffnen** ansehen und **vor der Weitergabe prüfen**.
+3. **Schwärzen** anklicken. Schwest sucht die Stellen und zeigt sie zur Prüfung an.
+4. Mit **Prüfen** Stellen entfernen oder ergänzen, dann **Schwärzen und speichern**. Mit **Speichern** übernehmen Sie alle gefundenen Stellen ohne Prüfung.
+5. Ergebnisse mit **Öffnen** ansehen und **vor der Weitergabe prüfen**.
 
 ## Was die Ausgabe enthält
 

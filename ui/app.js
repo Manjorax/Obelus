@@ -1,4 +1,5 @@
 import { call, onJob, onDrop, native } from "./bridge.js";
+import { openReview } from "./review.js";
 
 const $ = (id) => document.getElementById(id);
 const files = new Map(); // Pfad -> { name, size, pages, state, detail, output }
@@ -7,12 +8,12 @@ let running = false;
 const els = {
   drop: $("drop"), list: $("files"), section: $("list-section"), count: $("count"),
   bar: $("bar"), status: $("status"), progress: $("progress"), start: $("start"),
-  cancel: $("cancel"), notice: $("notice"), dialog: $("settings"),
+  saveAll: $("save-all"), cancel: $("cancel"), notice: $("notice"), dialog: $("settings"),
 };
 
 // ---- Einstellungen (nur im Speicher; der Schlüssel wird nie abgelegt) ----
 const stored = JSON.parse(localStorage.getItem("schwest.settings") || "{}");
-const settings = { terms: "", searchable: false, outDir: "", ...stored };
+const settings = { terms: "", searchable: false, pseudonymize: false, reviewFirst: true, outDir: "", ...stored };
 const persist = () => {
   const { ...safe } = settings;
   localStorage.setItem("schwest.settings", JSON.stringify(safe));
@@ -22,11 +23,15 @@ function syncForm() {
   $("out-dir").value = settings.outDir;
   $("terms").value = settings.terms;
   $("searchable").checked = settings.searchable;
+  $("pseudonymize").checked = settings.pseudonymize;
+  $("review-first").checked = settings.reviewFirst;
 }
 function readForm() {
   settings.outDir = $("out-dir").value.trim();
   settings.terms = $("terms").value;
   settings.searchable = $("searchable").checked;
+  settings.pseudonymize = $("pseudonymize").checked;
+  settings.reviewFirst = $("review-first").checked;
   persist();
 }
 
@@ -50,13 +55,19 @@ function render() {
   els.bar.hidden = !has;
   els.count.textContent = has ? `(${files.size})` : "";
   els.list.replaceChildren(...[...files].map(([path, f]) => row(path, f)));
-  const pending = [...files.values()].filter((f) => f.state !== "done").length;
+  const values = [...files.values()];
+  const pending = values.filter((f) => f.state !== "done" && f.state !== "review").length;
+  const verb = settings.pseudonymize ? "pseudonymisieren" : "schwärzen";
   els.start.disabled = running || pending === 0;
-  els.start.textContent = pending === 0 ? "Alles geschwärzt" : pending > 1 ? `${pending} PDFs schwärzen` : "PDF schwärzen";
+  els.start.textContent = pending === 0 ? "Alles bearbeitet" : pending > 1 ? `${pending} PDFs ${verb}` : `PDF ${verb}`;
+  const toSave = values.filter((f) => f.state === "review").length;
+  els.saveAll.hidden = running || toSave === 0;
+  els.saveAll.textContent = toSave > 1 ? `Alle ${toSave} speichern` : "Speichern";
+  els.start.hidden = running || toSave > 0;
   $("pick-files").disabled = $("pick-folder").disabled = $("clear").disabled = running;
 }
 
-const LABEL = { ready: "Bereit", wait: "Wartet", work: "Wird bearbeitet", done: "Fertig", error: "Fehler" };
+const LABEL = { ready: "Bereit", wait: "Wartet", work: "Wird bearbeitet", review: "Zu prüfen", done: "Fertig", error: "Fehler" };
 
 function row(path, f) {
   const li = document.createElement("li");
@@ -68,8 +79,12 @@ function row(path, f) {
   const state = Object.assign(document.createElement("span"), { className: "state", textContent: LABEL[f.state] });
   const actions = document.createElement("span");
   actions.className = "actions";
-  if (f.state === "done") actions.append(button("Öffnen", "primary", () => call("open_path", { path: f.output }), `${f.name} geschwärzt öffnen`));
-  if (!running && f.state !== "done") actions.append(button("Entfernen", "ghost", () => { files.delete(path); render(); }, `${f.name} entfernen`));
+  if (f.state === "done") actions.append(button("Öffnen", "primary", () => call("open_path", { path: f.output }), `${f.name} geöffnet im Standardprogramm`));
+  if (f.state === "review" && !running) {
+    actions.append(button("Prüfen", "primary", () => review(path), `${f.name} prüfen`));
+    actions.append(button("Speichern", "ghost", () => saveNow(path), `${f.name} ohne Prüfung speichern`));
+  }
+  if (!running && f.state !== "done" && f.state !== "review") actions.append(button("Entfernen", "ghost", () => { files.delete(path); render(); }, `${f.name} entfernen`));
   const meter = document.createElement("span");
   meter.className = "meter";
   meter.setAttribute("aria-hidden", "true");
@@ -98,7 +113,7 @@ function setRunning(value) {
 
 async function start() {
   readForm();
-  const todo = [...files].filter(([, f]) => f.state !== "done").map(([p]) => p);
+  const todo = [...files].filter(([, f]) => f.state !== "done" && f.state !== "review").map(([p]) => p);
   if (!todo.length) { say("Alle Dateien sind schon geschwärzt."); return; }
   for (const p of todo) Object.assign(files.get(p), { state: "wait", detail: "Wartet auf die Bearbeitung", progress: 0 });
   els.progress.max = todo.length; els.progress.value = 0;
@@ -109,6 +124,7 @@ async function start() {
   try {
     await call("start_job", { job: {
       files: todo, out_dir: settings.outDir, terms, searchable: settings.searchable,
+      mode: settings.pseudonymize ? "pseudonymize" : "redact", review: settings.reviewFirst,
     } });
   } catch (error) {
     finish(`Das hat nicht geklappt: ${error}`);
@@ -134,27 +150,43 @@ onJob((e) => {
       Object.assign(f, { state: "work", progress: (e.page - 1) / e.total, detail: `Seite ${e.page} von ${e.total} wird geprüft` });
       say(`${f.name}: Seite ${e.page} von ${e.total}`);
       break;
+    case "writing":
+      Object.assign(f, { state: "work", progress: (e.page - 1) / e.total, detail: `Seite ${e.page} von ${e.total} wird geschrieben` });
+      break;
+    case "analyzed":
+      reviewCount++;
+      Object.assign(f, { state: "review", progress: 1, detail: summaryText(e, "gefunden. Bitte prüfen.") });
+      els.progress.value = doneCount + errorCount + reviewCount;
+      break;
     case "ok": {
       doneCount++;
-      const rest = [e.unmatched && `${e.unmatched} Fundstellen ohne Position`, e.blank_pages && `${e.blank_pages} Seiten ohne erkannten Text`].filter(Boolean);
-      Object.assign(f, { state: "done", output: e.output, progress: 1,
-        detail: `${e.areas} Stellen geschwärzt${rest.length ? " · " + rest.join(", ") : ""}` });
-      els.progress.value = doneCount + errorCount;
+      Object.assign(f, { state: "done", output: e.output, progress: 1, detail: summaryText(e, settings.pseudonymize ? "ersetzt" : "geschwärzt") });
+      els.progress.value = doneCount + errorCount + reviewCount;
       break;
     }
     case "error":
       errorCount++;
       Object.assign(f, { state: "error", detail: e.message });
-      els.progress.value = doneCount + errorCount;
+      els.progress.value = doneCount + errorCount + reviewCount;
       break;
-    case "done": finish(`${doneCount} von ${doneCount + errorCount} Dateien geschwärzt.${errorCount ? " Mit Fehlern bei " + errorCount + "." : ""}`, doneCount > 0); break;
+    case "done":
+      finish(reviewCount
+        ? `${reviewCount} ${reviewCount === 1 ? "Datei wartet" : "Dateien warten"} auf Ihre Prüfung.${errorCount ? " Fehler bei " + errorCount + "." : ""}`
+        : `${doneCount} von ${doneCount + errorCount} Dateien bearbeitet.${errorCount ? " Mit Fehlern bei " + errorCount + "." : ""}`, doneCount > 0);
+      break;
     case "cancelled": finish("Abgebrochen. Fertige Dateien bleiben erhalten."); break;
     case "blocked": finish(`Einrichtung fehlgeschlagen: ${e.message}`); break;
   }
   render();
 });
 let errorCount = 0;
-const resetCounters = () => { doneCount = 0; errorCount = 0; };
+let reviewCount = 0;
+const resetCounters = () => { doneCount = 0; errorCount = 0; reviewCount = 0; };
+
+function summaryText(e, tail) {
+  const rest = [e.unmatched && `${e.unmatched} Fundstellen ohne Position`, e.blank_pages && `${e.blank_pages} Seiten ohne erkannten Text`].filter(Boolean);
+  return `${e.areas} Stellen ${tail}${rest.length ? " · " + rest.join(", ") : ""}`;
+}
 
 // ---- Bedienung ----
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (error) { say(String(error)); } };
@@ -182,3 +214,36 @@ window.addEventListener("beforeunload", (e) => { if (running) e.preventDefault()
 if (!settings.outDir) settings.outDir = await call("default_output_dir");
 syncForm();
 render();
+
+// ---- Prüfen und Speichern ----
+async function exportMarks(path, marks) {
+  const f = files.get(path);
+  Object.assign(f, { state: "work", detail: "Wird geschrieben …", progress: 0.5 });
+  render();
+  try {
+    const out = await call("export_file", { request: { path, out_dir: settings.outDir, marks, searchable: settings.searchable,
+      mode: settings.pseudonymize ? "pseudonymize" : "redact" } });
+    Object.assign(f, { state: "done", output: out.output, progress: 1, detail: `${out.areas} Stellen ${settings.pseudonymize ? "ersetzt" : "geschwärzt"}` });
+    say(`${f.name} gespeichert.`);
+    els.notice.hidden = false;
+    els.notice.textContent = "Bitte prüfen Sie die gespeicherte Datei, bevor Sie sie weitergeben.";
+  } catch (error) {
+    Object.assign(f, { state: "review", detail: `Speichern fehlgeschlagen: ${error}` });
+    throw error;
+  } finally { render(); }
+}
+
+async function review(path) {
+  const f = files.get(path);
+  try {
+    await openReview({ path, name: f.name, pseudonymize: settings.pseudonymize, onSave: (marks) => exportMarks(path, marks), onClose: () => { render(); document.querySelector(`[data-path="${CSS.escape(path)}"] button`)?.focus(); } });
+  } catch (error) { say(String(error)); }
+}
+
+async function saveNow(path) {
+  try { await exportMarks(path, (await call("get_review", { path })).marks); } catch (error) { say(String(error)); }
+}
+
+els.saveAll.addEventListener("click", async () => {
+  for (const [path, f] of [...files]) if (f.state === "review") await saveNow(path);
+});

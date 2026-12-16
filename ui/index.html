@@ -52,7 +52,41 @@
     </div>
     <button class="ghost" id="cancel" type="button" hidden>Abbrechen</button>
     <button class="primary big" id="start" type="button">Schwärzen</button>
+    <button class="primary big" id="save-all" type="button" hidden>Speichern</button>
   </footer>
+
+  <section id="review" class="review" hidden aria-labelledby="review-title">
+    <header class="review-head">
+      <button class="ghost" id="review-back" type="button">Zurück zur Liste</button>
+      <h2 id="review-title">Prüfen</h2>
+      <button class="primary" id="review-save" type="button">Speichern</button>
+    </header>
+    <div class="review-body">
+      <div class="stage">
+        <div class="pager">
+          <button class="ghost" id="page-prev" type="button" aria-label="Vorherige Seite">‹</button>
+          <p id="page-label" aria-live="polite">Seite 1 von 1</p>
+          <button class="ghost" id="page-next" type="button" aria-label="Nächste Seite">›</button>
+        </div>
+        <div class="sheet" id="sheet">
+          <img id="sheet-img" alt="Seitenvorschau der PDF" draggable="false">
+          <div id="overlay" class="overlay"></div>
+        </div>
+        <p class="hint">Auf eine markierte Stelle klicken entfernt sie wieder. Auf ein Wort klicken oder ein Rechteck aufziehen ergänzt eine Stelle.</p>
+      </div>
+      <aside class="side" aria-label="Alle Stellen">
+        <p id="review-summary" class="summary" role="status" aria-live="polite"></p>
+        <form id="search-form" class="search">
+          <label for="search-term">Weitere Stelle suchen</label>
+          <div class="row tight">
+            <input id="search-term" type="text" placeholder="z. B. Mustermann" autocomplete="off" spellcheck="false">
+            <button class="ghost" type="submit">Ergänzen</button>
+          </div>
+        </form>
+        <ul id="mark-list" class="marks"></ul>
+      </aside>
+    </div>
+  </section>
 
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog" id="settings-form">
@@ -77,6 +111,12 @@
         <input id="terms" type="text" placeholder="z. B. Musterfirma GmbH, Projekt Adler" spellcheck="false">
         <p class="hint">Namen oder Begriffe, durch Kommas getrennt.</p>
       </div>
+
+      <label class="choice single"><input type="checkbox" id="pseudonymize">
+        <span><b>Platzhalter statt schwarzer Flächen</b><small>Gleiche Angaben bekommen überall denselben Platzhalter, zum Beispiel „Person 1“. So bleibt der Text nachvollziehbar.</small></span></label>
+
+      <label class="choice single"><input type="checkbox" id="review-first" checked>
+        <span><b>Vor dem Speichern prüfen</b><small>Sie sehen alle Stellen, können Treffer entfernen und weitere ergänzen.</small></span></label>
 
       <label class="choice single"><input type="checkbox" id="searchable">
         <span><b>Ergebnis durchsuchbar machen</b><small>Schwest liest die fertig geschwärzten Seiten erneut und legt unsichtbaren Text darunter. Dauert etwas länger.</small></span></label>

@@ -55,11 +55,40 @@ const mock = {
       for (let page = 1; page <= item.pages; page++) {
         if (cancelled) return emit({ kind: "cancelled" });
         emit({ kind: "page", path: file, page, total: item.pages });
-        await wait(350);
+        await wait(300);
       }
-      if (i === 2) emit({ kind: "error", path: file, message: "Die PDF ist passwortgeschützt und wurde übersprungen." });
-      else emit({ kind: "ok", path: file, output: file.replace(".pdf", "_geschwaerzt.pdf"), areas: 4 + i, unmatched: i, blank_pages: 0 });
+      if (i === 2) { emit({ kind: "error", path: file, message: "Die PDF ist passwortgeschützt und wurde übersprungen." }); continue; }
+      const marks = demo.marks.length + i;
+      emit(job.review
+        ? { kind: "analyzed", path: file, areas: marks, unmatched: i, blank_pages: 0 }
+        : { kind: "ok", path: file, output: file.replace(".pdf", "_geschwaerzt.pdf"), areas: marks, unmatched: i, blank_pages: 0 });
     }
     emit({ kind: "done" });
   },
+  get_review: async () => structuredClone(demo),
+  preview_page: async ({ page }) => pageSvg(page),
+  search_marks: async ({ term, first_id }) => demo.words.filter((w) => w.text.toLowerCase().includes(term.toLowerCase()) && !demo.marks.some((m) => m.left === w.left && m.top === w.top))
+    .map((w, i) => ({ id: first_id + i, page: w.page, left: w.left, top: w.top, right: w.right, bottom: w.bottom, text: w.text, kind: "begriff", key: w.text.toLowerCase(), manual: true })),
+  export_file: async ({ request }) => { await wait(700); return { output: request.path.replace(".pdf", "_geschwaerzt.pdf"), areas: request.marks.length }; },
+};
+
+// Beispielseite: drei Zeilen mit Angaben, gleiche Koordinaten für Bild und Stellen.
+const lines = [
+  { y: 120, parts: [["Antragsteller:", 60], ["Maria", 150, "person"], ["Mustermann", 200, "person"]] },
+  { y: 160, parts: [["Geboren", 60], ["am", 125], ["12.03.1984", 150, "datum"], ["in", 235], ["Leipzig", 255]] },
+  { y: 200, parts: [["Kontakt:", 60], ["maria@beispiel.de", 125, "email"]] },
+  { y: 260, parts: [["Der", 60], ["Antrag", 95], ["wurde", 150], ["fristgerecht", 200], ["eingereicht.", 275]] },
+];
+const demo = { pages: [{ width: 595, height: 842 }], marks: [], words: [], unmatched: 0, blank_pages: 0 };
+let id = 1;
+for (const line of lines) for (const [text, x, kind] of line.parts) {
+  const w = { page: 0, left: x, top: line.y - 14, right: x + text.length * 7.4, bottom: line.y + 5, text };
+  demo.words.push(w);
+  if (kind) demo.marks.push({ id: id++, ...w, kind, key: text.toLowerCase(), manual: false });
+}
+demo.pages = [0, 1, 2].map(() => ({ width: 595, height: 842 }));
+const pageSvg = (page) => {
+  const text = lines.flatMap((l) => l.parts.map(([t, x]) => `<text x="${x}" y="${l.y}" font-family="Segoe UI, sans-serif" font-size="13" fill="#222">${t}</text>`)).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" viewBox="0 0 595 842"><rect width="595" height="842" fill="#fff"/>${page === 0 ? text : ""}<text x="60" y="800" font-size="10" fill="#999" font-family="sans-serif">Seite ${page + 1}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 };
