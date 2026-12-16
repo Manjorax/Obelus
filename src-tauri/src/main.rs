@@ -199,7 +199,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
                 continue;
             }
         };
-        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "blank_pages": analysis.blank_pages});
+        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages});
         if job.review {
             shared.analyses.lock().map_err(|_| Error::msg("Interner Fehler."))?.insert(file.clone(), analysis);
             let mut event = summary;

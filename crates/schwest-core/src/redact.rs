@@ -62,6 +62,8 @@ pub struct Analysis {
     pub marks: Vec<Mark>,
     pub words: Vec<Word>,
     pub unmatched: usize,
+    /// Textblöcke, für die das Sprachmodell nichts lieferte (dort gelten nur die festen Regeln).
+    pub model_failed: usize,
     pub blank_pages: usize,
 }
 
@@ -104,7 +106,8 @@ pub fn analyze(
         return Err(Error::msg("Die PDF enthält keine Seiten."));
     }
     let mut detect = |text: &str| -> Result<Vec<Finding>> { detector.detect(text) };
-    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], unmatched: 0, blank_pages: 0 };
+    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], unmatched: 0, model_failed: 0, blank_pages: 0 };
+    let (mut model_blocks, mut model_error) = (0usize, None::<String>);
     let mut next_id = 1u32;
     for (index, page) in document.pages().iter().enumerate() {
         cancel.check()?;
@@ -127,6 +130,11 @@ pub fn analyze(
             }
             let found = find_hits(lines, &mut detect, extra, cancel)?;
             analysis.unmatched += found.unmatched;
+            analysis.model_failed += found.model_failed;
+            model_blocks += found.model_blocks;
+            if found.model_error.is_some() {
+                model_error = found.model_error;
+            }
             for hit in found.hits {
                 if analysis.marks.iter().any(|m| m.page == index as u32 && m.rect().key() == hit.rect.key()) {
                     continue;
@@ -138,6 +146,11 @@ pub fn analyze(
                 next_id += 1;
             }
         }
+    }
+    // Nur wenn das Modell überhaupt nichts geliefert hat, ist das ein Fehler. Sonst gelten für einzelne Blöcke die festen Regeln.
+    if model_blocks > 0 && analysis.model_failed == model_blocks {
+        let why = model_error.unwrap_or_default();
+        return Err(Error::msg(format!("Das Sprachmodell hat für kein Stück des Dokuments eine brauchbare Antwort geliefert. {why}").trim().to_string()));
     }
     Ok(analysis)
 }

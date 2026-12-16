@@ -73,7 +73,7 @@ impl OpenAiEndpoint {
         });
         if self.structured {
             body["temperature"] = json!(0);
-            body["max_tokens"] = json!(1100);
+            body["max_tokens"] = json!(1000);
             body["response_format"] = json!({"type": "json_schema", "json_schema": {
                 "name": "redactions", "strict": true,
                 "schema": {"type": "object", "properties": {"stellen": {"type": "array", "items": {
@@ -87,50 +87,156 @@ impl OpenAiEndpoint {
     }
 }
 
-/// Liest die Antwort einer Chat-Completions-Schnittstelle und liefert die Fundstellen.
-pub fn parse_reply(data: &Value) -> Result<Vec<Finding>> {
-    let bad = || Error::msg("Das Modell hat keine gültige Liste mit Fundstellen geliefert.");
-    let choice = data.get("choices").and_then(|c| c.get(0)).ok_or_else(bad)?;
-    if matches!(choice.get("finish_reason").and_then(Value::as_str), Some("length" | "content_filter")) {
-        return Err(Error::msg("Das Modell hat keine vollständige Antwort geliefert."));
-    }
-    let mut text = choice.pointer("/message/content").and_then(Value::as_str).ok_or_else(bad)?.trim();
-    if text.starts_with("```") && text.ends_with("```") {
-        text = text.split_once('\n').map(|(_, rest)| rest).unwrap_or("").trim_end_matches("```").trim();
-    }
-    let parsed: Value = serde_json::from_str(text).map_err(|_| bad())?;
-    let items = parsed.get("stellen").and_then(Value::as_array).ok_or_else(bad)?;
-    items
-        .iter()
-        .map(|v| match v {
-            // Alte Form: nur Text.
-            Value::String(t) if !t.trim().is_empty() => Ok(Finding { text: t.clone(), kind: Kind::Sonstiges }),
-            Value::Object(o) => {
-                let text = o.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).ok_or_else(bad)?;
-                Ok(Finding { text: text.to_string(), kind: Kind::from_model(o.get("art").and_then(Value::as_str).unwrap_or("")) })
-            }
-            _ => Err(bad()),
-        })
-        .collect()
+fn bad_reply() -> Error {
+    Error::msg("Das Modell hat keine gültige Liste mit Fundstellen geliefert.")
 }
 
-impl Detector for OpenAiEndpoint {
-    fn detect(&self, text: &str) -> Result<Vec<Finding>> {
+fn finding_from(v: &Value) -> Result<Finding> {
+    match v {
+        // Alte Form: nur Text.
+        Value::String(t) if !t.trim().is_empty() => Ok(Finding { text: t.clone(), kind: Kind::Sonstiges }),
+        Value::Object(o) => {
+            let text = o.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).ok_or_else(bad_reply)?;
+            Ok(Finding { text: text.to_string(), kind: Kind::from_model(o.get("art").and_then(Value::as_str).unwrap_or("")) })
+        }
+        _ => Err(bad_reply()),
+    }
+}
+
+/// Holt die vollständigen Einträge aus einer abgeschnittenen oder beschädigten Antwort
+/// (`{"stellen":[{...},{...},{"te`): alles bis zum ersten unvollständigen Eintrag.
+pub fn salvage_findings(text: &str) -> Vec<Finding> {
+    let Some(start) = text.find("\"stellen\"").and_then(|i| text[i..].find('[').map(|j| i + j + 1)) else { return vec![] };
+    let mut rest = &text[start..];
+    let mut out = Vec::new();
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        if rest.is_empty() || rest.starts_with(']') {
+            break;
+        }
+        let mut stream = serde_json::Deserializer::from_str(rest).into_iter::<Value>();
+        match stream.next() {
+            Some(Ok(v)) => {
+                if let Ok(f) = finding_from(&v) {
+                    out.push(f);
+                }
+                rest = &rest[stream.byte_offset()..];
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
+/// Liest die Antwort leniert: bei abgeschnittener oder beschädigter Antwort kommen die vollständigen
+/// Einträge zurück, der Wahrheitswert sagt, ob die Antwort unvollständig war.
+pub fn parse_reply_partial(data: &Value) -> Result<(Vec<Finding>, bool)> {
+    let choice = data.get("choices").and_then(|c| c.get(0)).ok_or_else(bad_reply)?;
+    let cut = matches!(choice.get("finish_reason").and_then(Value::as_str), Some("length" | "content_filter"));
+    let mut text = choice.pointer("/message/content").and_then(Value::as_str).unwrap_or("").trim();
+    if text.starts_with("```") {
+        text = text.split_once('\n').map(|(_, rest)| rest).unwrap_or("").trim_end().trim_end_matches("```").trim();
+    }
+    let strict = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|p| p.get("stellen").and_then(Value::as_array).map(|items| items.iter().map(finding_from).collect::<Result<Vec<_>>>()))
+        .and_then(|r| r.ok());
+    match strict {
+        Some(items) => Ok((items, cut)),
+        None => {
+            let items = salvage_findings(text);
+            if items.is_empty() && !cut && !text.contains("\"stellen\"") {
+                return Err(bad_reply());
+            }
+            Ok((items, true))
+        }
+    }
+}
+
+/// Liest die Antwort einer Chat-Completions-Schnittstelle streng: unvollständig ist ein Fehler.
+pub fn parse_reply(data: &Value) -> Result<Vec<Finding>> {
+    match parse_reply_partial(data)? {
+        (items, false) => Ok(items),
+        _ => Err(Error::msg("Das Modell hat keine vollständige Antwort geliefert.")),
+    }
+}
+
+/// Teilt Text ungefähr in der Mitte an einem Zeilen- oder Wortende.
+fn split_half(text: &str) -> (&str, &str) {
+    let mid = text.len() / 2;
+    let at = (mid..text.len()).chain((0..mid).rev()).find(|&i| text.is_char_boundary(i) && text.as_bytes()[i] == b'\n')
+        .or_else(|| (mid..text.len()).chain((0..mid).rev()).find(|&i| text.is_char_boundary(i) && text.as_bytes()[i] == b' '))
+        .unwrap_or_else(|| (mid..text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len()));
+    text.split_at(at)
+}
+
+enum Attempt {
+    Done(Vec<Finding>),
+    /// Antwort abgeschnitten oder Anfrage zu groß: kleiner schneiden hilft; enthält die bisherigen Funde.
+    TooBig(Vec<Finding>, Error),
+    Fatal(Error),
+}
+
+impl OpenAiEndpoint {
+    fn attempt(&self, text: &str) -> Attempt {
         let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(300)).build();
         let mut request = agent.post(&self.base).set("Accept", "application/json");
         if !self.key.is_empty() {
             request = request.set("Authorization", &format!("Bearer {}", self.key));
         }
-        let response = request.send_json(self.request_body(text)).map_err(|e| match e {
-            ureq::Error::Status(code, _) => Error::msg(format!("Das Modell meldet HTTP {code}.")),
-            _ => Error::msg(format!("Das Modell unter {} antwortet nicht.", self.base)),
-        })?;
+        let response = match request.send_json(self.request_body(text)) {
+            Ok(r) => r,
+            Err(ureq::Error::Status(code, _)) if code == 400 || code == 413 || code == 500 || code == 503 => {
+                return Attempt::TooBig(vec![], Error::msg(format!("Das Modell meldet HTTP {code}.")))
+            }
+            Err(ureq::Error::Status(code, _)) => return Attempt::Fatal(Error::msg(format!("Das Modell meldet HTTP {code}."))),
+            Err(_) => return Attempt::Fatal(Error::msg(format!("Das Modell unter {} antwortet nicht.", self.base))),
+        };
         let mut raw = Vec::new();
-        response.into_reader().take(2_000_001).read_to_end(&mut raw)?;
-        if raw.len() > 2_000_000 {
-            return Err(Error::msg("Die Antwort des Modells ist zu groß."));
+        if let Err(e) = response.into_reader().take(2_000_001).read_to_end(&mut raw) {
+            return Attempt::Fatal(e.into());
         }
-        parse_reply(&serde_json::from_slice(&raw).map_err(|_| Error::msg("Die Antwort des Modells ist kein JSON."))?)
+        if raw.len() > 2_000_000 {
+            return Attempt::Fatal(Error::msg("Die Antwort des Modells ist zu groß."));
+        }
+        let Ok(data) = serde_json::from_slice::<Value>(&raw) else { return Attempt::Fatal(Error::msg("Die Antwort des Modells ist kein JSON.")) };
+        match parse_reply_partial(&data) {
+            Ok((items, false)) => Attempt::Done(items),
+            Ok((items, true)) => Attempt::TooBig(items, Error::msg("Das Modell hat keine vollständige Antwort geliefert.")),
+            // Unlesbare Antwort: noch einmal mit kleinerem Stück versuchen.
+            Err(e) => Attempt::TooBig(vec![], e),
+        }
+    }
+
+    /// Bei abgeschnittener oder unlesbarer Antwort wird das Stück halbiert und jede Hälfte erneut gefragt.
+    fn detect_split(&self, text: &str, depth: usize) -> Result<Vec<Finding>> {
+        match self.attempt(text) {
+            Attempt::Done(items) => Ok(items),
+            Attempt::Fatal(e) => Err(e),
+            Attempt::TooBig(partial, err) => {
+                if depth >= 3 || text.chars().count() < 200 {
+                    // Nicht weiter teilbar: nimm, was vollständig angekommen ist.
+                    return if partial.is_empty() { Err(err) } else { Ok(partial) };
+                }
+                let (a, b) = split_half(text);
+                let mut out = partial;
+                let mut errors = 0;
+                for half in [a, b] {
+                    match self.detect_split(half, depth + 1) {
+                        Ok(items) => out.extend(items),
+                        Err(e) if matches!(e, Error::Cancelled) => return Err(e),
+                        Err(_) => errors += 1,
+                    }
+                }
+                if errors == 2 && out.is_empty() { Err(err) } else { Ok(out) }
+            }
+        }
+    }
+}
+
+impl Detector for OpenAiEndpoint {
+    fn detect(&self, text: &str) -> Result<Vec<Finding>> {
+        self.detect_split(text, 0)
     }
 }
 
@@ -161,4 +267,32 @@ mod tests {
         assert!(parse_reply(&json!({"choices": [{"message": {"content": "{\"stellen\":[\"\"]}"}}]})).is_err());
     }
 
+    #[test]
+    fn truncated_replies_keep_complete_entries() {
+        let cut = json!({"choices": [{"finish_reason": "length", "message": {"content":
+            "{\"stellen\":[{\"text\":\"Anna Beispiel\",\"art\":\"person\"},{\"text\":\"4.321,00\",\"art\":\"nummer\"},{\"text\":\"Per"}}]});
+        let (items, partial) = parse_reply_partial(&cut).unwrap();
+        assert!(partial);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0], Finding { text: "Anna Beispiel".into(), kind: Kind::Person });
+        assert!(parse_reply(&cut).is_err());
+        // Abgeschnitten schon im Kopf: leer, aber lesbar.
+        let head = json!({"choices": [{"finish_reason": "length", "message": {"content": "{\"stel"}}]});
+        assert_eq!(parse_reply_partial(&head).unwrap(), (vec![], true));
+        // Beschädigt ohne Abbruchgrund: Reste werden gerettet; ohne jede Struktur bleibt es ein Fehler.
+        let broken = json!({"choices": [{"message": {"content": "{\"stellen\":[\"Anna\", {\"text\":\"Berlin\"} xx"}}]});
+        assert_eq!(parse_reply_partial(&broken).unwrap().0.len(), 2);
+        assert!(parse_reply_partial(&json!({"choices": [{"message": {"content": "Entschuldigung"}}]})).is_err());
+    }
+
+    #[test]
+    fn split_half_cuts_at_line_ends() {
+        let text = "erste Zeile mit Text\nzweite Zeile mit Text\ndritte Zeile";
+        let (a, b) = split_half(text);
+        assert_eq!(format!("{a}{b}"), text);
+        assert!(a.len() > 10 && b.len() > 10);
+        assert!(b.starts_with('\n'));
+        let (x, y) = split_half("ääääääääää");
+        assert_eq!(format!("{x}{y}"), "ääääääääää");
+    }
 }
