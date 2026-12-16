@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost">
+  <title>Schwest · PDFs schwärzen</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#hauptbereich">Zum Hauptbereich springen</a>
+
+  <header class="top">
+    <h1 class="wordmark">Schwest</h1>
+    <p class="tagline">Vertrauliches in PDFs dauerhaft schwärzen. Alles bleibt auf diesem Computer.</p>
+    <button class="ghost" id="open-settings" type="button" aria-haspopup="dialog">Einstellungen</button>
+  </header>
+
+  <main id="hauptbereich">
+    <section class="drop" id="drop" aria-labelledby="drop-title">
+      <div class="sample" aria-hidden="true">
+        <span class="ln l1"><i>Antragsteller:</i> <b class="hit">Maria Mustermann</b></span>
+        <span class="ln l2">Geboren am <b class="hit">12.03.1984</b> in Leipzig</span>
+        <span class="ln l3">Kontakt <b class="hit">maria@beispiel.de</b></span>
+        <span class="ln l4">Der Antrag wurde fristgerecht eingereicht.</span>
+      </div>
+      <div class="drop-copy">
+        <h2 id="drop-title">PDFs hierher ziehen</h2>
+        <p>oder auswählen. Scans funktionieren auch.</p>
+        <div class="row">
+          <button class="primary" id="pick-files" type="button">PDFs auswählen</button>
+          <button class="ghost" id="pick-folder" type="button">Ganzen Ordner auswählen</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="list-section" hidden aria-labelledby="list-title">
+      <div class="list-head">
+        <h2 id="list-title">Ihre Dateien <span id="count" class="muted"></span></h2>
+        <button class="link" id="clear" type="button">Liste leeren</button>
+      </div>
+      <ul id="files" class="files"></ul>
+    </section>
+
+    <div id="notice" class="notice" role="note" hidden></div>
+  </main>
+
+  <footer class="bar" id="bar" hidden>
+    <div class="bar-info">
+      <p id="status" role="status" aria-live="polite">Bereit.</p>
+      <progress id="progress" max="1" value="0" hidden aria-label="Gesamtfortschritt"></progress>
+    </div>
+    <button class="ghost" id="cancel" type="button" hidden>Abbrechen</button>
+    <button class="primary big" id="start" type="button">Schwärzen</button>
+  </footer>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form">
+      <h2 id="settings-title">Einstellungen</h2>
+
+      <div class="field">
+        <label for="out-dir">Speicherort für geschwärzte PDFs</label>
+        <div class="row tight">
+          <input id="out-dir" type="text" autocomplete="off" spellcheck="false">
+          <button class="ghost" id="pick-out" type="button">Ändern</button>
+        </div>
+        <p class="hint">Die Originale bleiben unverändert. Neue Dateien enden auf „_geschwaerzt“.</p>
+      </div>
+
+      <div class="field">
+        <p><b>Erkennung</b></p>
+        <p class="hint">Schwest erkennt vertrauliche Stellen selbst, ohne Konto und ohne Einrichtung. Beim allerersten Start lädt Schwest einmalig ein Sprachmodell (ca. 2,5 GB). Danach arbeitet es ohne Internet.</p>
+      </div>
+
+      <div class="field">
+        <label for="terms">Zusätzlich schwärzen</label>
+        <input id="terms" type="text" placeholder="z. B. Musterfirma GmbH, Projekt Adler" spellcheck="false">
+        <p class="hint">Namen oder Begriffe, durch Kommas getrennt.</p>
+      </div>
+
+      <label class="choice single"><input type="checkbox" id="searchable">
+        <span><b>Ergebnis durchsuchbar machen</b><small>Schwest liest die fertig geschwärzten Seiten erneut und legt unsichtbaren Text darunter. Dauert etwas länger.</small></span></label>
+
+      <div class="row end">
+        <button class="primary" value="ok" type="submit">Fertig</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
