@@ -22,6 +22,17 @@ def run():
     else:
         raise AssertionError("A cloud-only model was accepted in local mode.")
 
+    with patch.object(Ollama, "request", return_value={"models": [
+        {"name": "qwen3:4b"},
+        {"model": "ministral-3:3b"},
+        {"name": "ministral-3:3b"},
+        {"name": "cloud-alias:latest", "remote_model": "service"},
+        {"name": "example:cloud"},
+        {"name": None},
+    ]}) as request:
+        assert Ollama.installed_models() == ("ministral-3:3b", "qwen3:4b")
+        request.assert_called_once_with("GET", "/api/tags", timeout=5)
+
     # A missing model must be fetched even when Ollama is already installed.
     with patch("ollama_setup.Ollama") as ollama, patch("ollama_setup.server_version", return_value=(0, 40, 0)), \
             patch("ollama_setup.pull") as pull_model, patch("ollama_setup.install") as install:

@@ -20,6 +20,7 @@ class App:
         self.events = queue.Queue()
         self.cancel = threading.Event()
         self.running = False
+        self.refreshing_models = False
         self.finished = 0
         self.errors = 0
         self.endpoint_settings = ("http://127.0.0.1:1234/v1", "", "")
@@ -96,8 +97,11 @@ class App:
         self.setup_button.grid(row=1, column=2, columnspan=2, sticky="ew")
         self.model_label = ttk.Label(options, text="Lokales Modell")
         self.model_label.grid(row=2, column=0, sticky="w")
-        self.models = ttk.Combobox(options, textvariable=self.model, values=MODELS, state="normal")
+        self.models = ttk.Combobox(options, textvariable=self.model, state="normal")
         self.models.grid(row=2, column=1, sticky="ew", padx=(0, 6))
+        self.refresh_models_button = ttk.Button(options, text="Modelle aktualisieren",
+                                               command=lambda: self.refresh_models(notify=True))
+        self.refresh_models_button.grid(row=2, column=2, columnspan=2, sticky="ew")
         self.endpoint_note = ttk.Label(options)
         self.endpoint_note.grid(row=2, column=1, columnspan=3, sticky="w")
         self.endpoint_note.grid_remove()
@@ -118,6 +122,7 @@ class App:
         self.progress = ttk.Progressbar(pane, mode="determinate", maximum=1)
         self.progress.grid(row=6, column=0, sticky="ew", pady=(10, 0))
         self.root.after(80, self.drain_events)
+        self.root.after_idle(self.refresh_models)
 
     def import_paths(self, paths):
         for path in paths:
@@ -175,13 +180,31 @@ class App:
             self.model_label.configure(text="Lokales Modell")
             self.endpoint_note.grid_remove()
             self.models.grid()
+            self.refresh_models_button.grid()
+            self.refresh_models()
             self.setup_button.configure(text="Jetzt einrichten", command=self.setup)
         else:
             self.model_label.configure(text="Dokumenttext an")
             self.models.grid_remove()
+            self.refresh_models_button.grid_remove()
             self.endpoint_note.grid()
             self.setup_button.configure(text="Endpunkt einrichten", command=self.configure_endpoint)
             self.refresh_endpoint_note()
+
+    def refresh_models(self, notify=False):
+        if self.refreshing_models or self.running or self.provider.get() != "Ollama lokal":
+            return
+        self.refreshing_models = True
+        self.refresh_models_button.configure(state="disabled")
+
+        def read_models():
+            try:
+                models = Ollama.installed_models()
+                self.events.put(("models", models, notify, None))
+            except (RuntimeError, ValueError) as exc:
+                self.events.put(("models", None, notify, str(exc)))
+
+        threading.Thread(target=read_models, daemon=True).start()
 
     def refresh_endpoint_note(self):
         try:
@@ -308,7 +331,21 @@ class App:
         try:
             while True:
                 kind, *data = self.events.get_nowait()
-                if kind == "status":
+                if kind == "models":
+                    models, notify, error = data
+                    self.refreshing_models = False
+                    if not self.running:
+                        self.refresh_models_button.configure(state="normal")
+                    if models is not None:
+                        self.models.configure(values=models)
+                    if notify and not self.running and self.provider.get() == "Ollama lokal":
+                        if error:
+                            messagebox.showinfo("Ollama-Modellliste", error)
+                        elif not models:
+                            self.status.set("Keine lokalen Ollama-Modelle installiert.")
+                        else:
+                            self.status.set(f"Lokale Ollama-Modelle verfügbar: {len(models)}")
+                elif kind == "status":
                     if not self.cancel.is_set():
                         self.status.set(data[0])
                 elif kind == "page":
@@ -332,8 +369,10 @@ class App:
                     self.set_running(False)
                     if kind == "ready":
                         self.status.set("Das lokale Modell ist bereit.")
+                        self.refresh_models()
                     elif kind == "done":
                         self.status.set(f"{self.finished - self.errors} exportiert · {self.errors} Fehler")
+                        self.refresh_models()
                     else:
                         label = "Abgebrochen" if kind == "cancelled" else "Ausstehend"
                         for item in self.tree.get_children():
@@ -354,6 +393,7 @@ class App:
         for button in [*self.buttons, self.start_button]:
             button.configure(state="disabled" if running else "normal")
         self.models.configure(state="disabled" if running else "normal")
+        self.refresh_models_button.configure(state="disabled" if running or self.refreshing_models else "normal")
         self.providers.configure(state="disabled" if running else "readonly")
         self.stop_button.configure(state="normal" if running else "disabled")
 
