@@ -81,6 +81,7 @@ class App:
         self.model = tk.StringVar(value=MODELS[0])
         self.provider = tk.StringVar(value="Ollama lokal")
         self.terms = tk.StringVar()
+        self.searchable = tk.BooleanVar(value=False)
         ttk.Label(options, text="Ausgabeordner").grid(row=0, column=0, sticky="w", padx=(0, 12))
         target = ttk.Entry(options, textvariable=self.directory)
         target.grid(row=0, column=1, sticky="ew", padx=(0, 6))
@@ -109,7 +110,10 @@ class App:
         terms = ttk.Entry(options, textvariable=self.terms)
         terms.grid(row=3, column=1, columnspan=3, sticky="ew", pady=(5, 0))
         ttk.Label(options, text="Optional, durch Kommas getrennt").grid(row=4, column=1, sticky="w", pady=(3, 0))
-        self.buttons += [target, browse, terms, self.setup_button]
+        searchable = ttk.Checkbutton(options, text="Geschwärzte PDFs durchsuchbar machen",
+                                     variable=self.searchable)
+        searchable.grid(row=5, column=1, columnspan=3, sticky="w", pady=(5, 0))
+        self.buttons += [target, browse, terms, self.setup_button, searchable]
 
         footer = ttk.Frame(pane)
         footer.grid(row=5, column=0, sticky="ew")
@@ -296,10 +300,11 @@ class App:
         self.set_running(True)
         self.status.set("Lokales Modell und OCR werden vorbereitet …")
         self.cancel.clear()
-        threading.Thread(target=self.process, args=(tuple(self.files), directory, self.model.get(), extra, backend),
+        threading.Thread(target=self.process,
+                         args=(tuple(self.files), directory, self.model.get(), extra, backend, self.searchable.get()),
                          daemon=True).start()
 
-    def process(self, files, directory, model, extra, backend):
+    def process(self, files, directory, model, extra, backend, searchable=False):
         try:
             llm = backend or prepare(model, self.cancel.is_set,
                                      lambda detail: self.events.put(("status", detail)))
@@ -315,6 +320,8 @@ class App:
                     output, count, missed, unread = redact(
                         path, directory, llm.detect, ocr, extra, self.cancel.is_set,
                         lambda page, total: self.events.put(("page", str(path), page, total)),
+                        searchable=searchable,
+                        ocr_progress=lambda page, total: self.events.put(("ocr_page", str(path), page, total)),
                     )
                     self.events.put(("ok", str(path), output, count, missed, unread))
                 except Cancelled:
@@ -348,9 +355,10 @@ class App:
                 elif kind == "status":
                     if not self.cancel.is_set():
                         self.status.set(data[0])
-                elif kind == "page":
+                elif kind in ("page", "ocr_page"):
                     path, page, total = data
-                    self.tree.set(path, "status", f"Seite {page} / {total} wird untersucht")
+                    stage = "wird untersucht" if kind == "page" else "wird durchsuchbar gemacht"
+                    self.tree.set(path, "status", f"Seite {page} / {total} {stage}")
                     self.tree.see(path)
                 elif kind == "ok":
                     path, output, count, missed, unread = data

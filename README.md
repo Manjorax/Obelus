@@ -11,6 +11,8 @@ Schwest schwärzt PDF-Dateien stapelweise unter Windows 10/11 (x64). Die App ren
 
 Ministral 3B ist die Voreinstellung für 16 GB RAM. Auf PCs mit 32 GB kannst du zum Beispiel `ministral-3:8b` eingeben. Das Dropdown **Lokales Modell** zeigt die bereits installierten Modelle an, wenn Ollama läuft. Über **Modelle aktualisieren** kannst du die Liste neu einlesen. Das Feld ist weiterhin frei editierbar. Gib dort den Ollama-Namen mit Tag ein, zum Beispiel `qwen3:4b`. Schwest lädt den angegebenen Namen bei Bedarf automatisch. Ohne Tag verwendet Ollama `:latest`. Das gewählte Modell muss zur verfügbaren Hardware passen und Chat-Antworten als JSON liefern können. Eine dedizierte GPU ist optional. CPU-Verarbeitung kann bei großen PDFs dauern.
 
+Schwest verarbeitet PDFs mit vorhandener Textebene ebenso wie Bild-PDFs aus dem Scanner ohne OCR. RapidOCR erkennt die Schrift lokal. Das gewählte Sprachmodell erhält Text und benötigt keine Vision-Funktion.
+
 Die App nutzt Ollama über `127.0.0.1:11434` mit dem gewählten lokalen Modell. Nach der Einrichtung ist die Verarbeitung offline möglich. OCR läuft mit RapidOCR und ONNX Runtime. Die PDFs bleiben im Original erhalten. Schwest schreibt separate Dateien mit dem Suffix `_geschwaerzt.pdf` in den Ausgabeordner.
 
 ## Eigener OpenAI-kompatibler Endpunkt
@@ -21,7 +23,7 @@ Bei dieser Auswahl bleibt OCR lokal. Schwest sendet den erkannten Dokumenttext a
 
 ## Was die Ausgabe enthält
 
-Schwest schwärzt erkannte Fundstellen dauerhaft in den Seitenbildern. Bei erkannten Stellen in Scans wird die jeweilige OCR-Zeile abgedeckt. Textschicht, Anhänge, Formulare, Links und Metadaten des Originals werden nicht übernommen. Die Ausgabe bleibt visuell lesbar, ist aber nicht durchsuchbar.
+Schwest schwärzt erkannte Fundstellen dauerhaft in den Seitenbildern. Bei erkannten Stellen in Scans wird die jeweilige OCR-Zeile abgedeckt. Textschicht, Anhänge, Formulare, Links und Metadaten des Originals werden nicht übernommen. Standardmäßig besteht die Ausgabe aus Seitenbildern. Mit **Geschwärzte PDFs durchsuchbar machen** erzeugt Schwest anschließend eine neue, unsichtbare Textebene per OCR. Sie wird ausschließlich aus der bereits geschwärzten Ausgabe erkannt. Erkannte Zeilen, die eine Schwärzung berühren, werden vorsichtshalber ausgelassen. Die zusätzliche OCR läuft lokal und braucht etwas mehr Zeit.
 
 Die automatische Erkennung kann Inhalte übersehen oder zu viel schwärzen. Das gilt besonders für Handschrift, schwer lesbare Scans, kleine Schrift und ungewöhnliche Dokumentlayouts. Flächen im Status sind geschwärzte Bereiche und entsprechen nicht der Anzahl sensibler Angaben. Seiten ohne erkannten Text und Modellvorschläge ohne zuordenbare Fundstelle erscheinen bei der jeweiligen Datei im Status. Passwortgeschützte PDFs werden übersprungen und als Fehler gemeldet.
 
