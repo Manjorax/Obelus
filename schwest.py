@@ -8,7 +8,8 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
+from ollama_setup import prepare
+from redaction import Cancelled, MODELS, make_ocr, redact
 
 
 class App:
@@ -86,12 +87,13 @@ class App:
         ttk.Label(options, text="Lokales Modell").grid(row=1, column=0, sticky="w")
         models = ttk.Combobox(options, textvariable=self.model, values=MODELS, state="readonly")
         models.grid(row=1, column=1, sticky="ew", padx=(0, 6), pady=5)
-        ttk.Button(options, text="Ollama einrichten", command=self.setup).grid(row=1, column=2, columnspan=2, sticky="ew")
+        setup_button = ttk.Button(options, text="Jetzt einrichten", command=self.setup)
+        setup_button.grid(row=1, column=2, columnspan=2, sticky="ew")
         ttk.Label(options, text="Zusätzliche Begriffe").grid(row=2, column=0, sticky="w")
         terms = ttk.Entry(options, textvariable=self.terms)
         terms.grid(row=2, column=1, columnspan=3, sticky="ew")
-        ttk.Label(options, text="Optional, durch Kommas getrennt").grid(row=3, column=1, sticky="w", pady=(3, 0))
-        self.buttons += [target, browse, terms]
+        ttk.Label(options, text="Kommagetrennt · Modell wird bei Bedarf automatisch geladen").grid(row=3, column=1, sticky="w", pady=(3, 0))
+        self.buttons += [target, browse, terms, setup_button]
         self.models = models
 
         footer = ttk.Frame(pane)
@@ -158,16 +160,10 @@ class App:
             messagebox.showinfo("Ausgabeordner", "Der gewählte Ordner existiert noch nicht.")
 
     def setup(self):
-        command = f"ollama pull {self.model.get()}"
-        self.root.clipboard_clear()
-        self.root.clipboard_append(command)
-        messagebox.showinfo(
-            "Ollama einrichten",
-            "Installiere Ollama für Windows von https://ollama.com/download/windows und starte es.\n\n"
-            f"Führe in PowerShell aus:\n{command}\n\n"
-            "Der Befehl wurde kopiert. Nach dem einmaligen Modell-Download funktioniert die "
-            "Dokumentverarbeitung offline.",
-        )
+        self.cancel.clear()
+        self.set_running(True)
+        threading.Thread(target=self.process, args=((), None, self.model.get(), ()),
+                         daemon=True).start()
 
     def start(self):
         if not self.files:
@@ -196,8 +192,12 @@ class App:
 
     def process(self, files, directory, model, extra):
         try:
-            llm = Ollama(model)
-            llm.check()
+            llm = prepare(model, self.cancel.is_set,
+                          lambda detail: self.events.put(("status", detail)))
+            if not files:
+                self.events.put(("ready",))
+                return
+            self.events.put(("status", "OCR wird vorbereitet …"))
             ocr = make_ocr()
             for path in files:
                 if self.cancel.is_set():
@@ -222,7 +222,10 @@ class App:
         try:
             while True:
                 kind, *data = self.events.get_nowait()
-                if kind == "page":
+                if kind == "status":
+                    if not self.cancel.is_set():
+                        self.status.set(data[0])
+                elif kind == "page":
                     path, page, total = data
                     self.tree.set(path, "status", f"Seite {page} / {total} wird untersucht")
                     self.tree.see(path)
@@ -241,7 +244,9 @@ class App:
                     self.update_count()
                 else:
                     self.set_running(False)
-                    if kind == "done":
+                    if kind == "ready":
+                        self.status.set("Das lokale Modell ist bereit.")
+                    elif kind == "done":
                         self.status.set(f"{self.finished - self.errors} exportiert · {self.errors} Fehler")
                     else:
                         label = "Abgebrochen" if kind == "cancelled" else "Ausstehend"
@@ -250,7 +255,7 @@ class App:
                                 self.tree.set(item, "status", label)
                         self.status.set(label)
                         if kind == "blocked":
-                            messagebox.showerror("Stapel konnte nicht gestartet werden", data[0])
+                            messagebox.showerror("Lokale Einrichtung fehlgeschlagen", data[0])
         except queue.Empty:
             self.root.after(80, self.drain_events)
 

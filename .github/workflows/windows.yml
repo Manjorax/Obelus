@@ -2,6 +2,11 @@ name: Windows EXE
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_setup:
+        description: Install Ollama and test a real local inference
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -30,6 +35,9 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements-build.txt
       - run: python smoke_test.py
+      - name: Test silent installation and real local model
+        if: inputs.verify_setup
+        run: python smoke_test.py --live-ollama
       - name: Build Windows executable
         run: python -m PyInstaller --noconfirm --clean Schwest.spec
       - name: Test packaged executable
