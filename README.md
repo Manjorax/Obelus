@@ -9,9 +9,9 @@ Schwest schwärzt PDF-Dateien stapelweise unter Windows 10/11 (x64). Die App ren
 3. Beim ersten Start eines Stapels installiert Schwest bei Bedarf Ollama für Windows und lädt automatisch `ministral-3:3b`. Dafür sind eine Internetverbindung und mehrere GB freier Speicher erforderlich. Optional lässt sich die Einrichtung vorab über **Jetzt einrichten** starten.
 4. Die Ergebnisse per Doppelklick öffnen und vor der Weitergabe prüfen. Unter **Zusätzliche Begriffe** lassen sich bekannte Namen und andere Werte durch Kommas getrennt ergänzen.
 
-Ministral 3B ist die Voreinstellung für 16 GB RAM. Für 32 GB gibt es optional Ministral 8B. Eine dedizierte GPU ist optional. CPU-Verarbeitung kann bei großen PDFs dauern.
+Ministral 3B ist die Voreinstellung für 16 GB RAM. Für 32 GB gibt es optional Ministral 8B. Das Feld **Lokales Modell** ist frei editierbar. Gib dort den Ollama-Namen mit Tag ein, zum Beispiel `qwen3:4b`. Schwest lädt den angegebenen Namen bei Bedarf automatisch. Ohne Tag verwendet Ollama `:latest`. Das gewählte Modell muss zur verfügbaren Hardware passen und Chat-Antworten als JSON liefern können. Eine dedizierte GPU ist optional. CPU-Verarbeitung kann bei großen PDFs dauern.
 
-Die App nutzt Ollama über `127.0.0.1:11434` mit einem der beiden lokal installierten Modelle. Nach der Einrichtung ist die Verarbeitung offline möglich. OCR läuft mit RapidOCR und ONNX Runtime. Die PDFs bleiben im Original erhalten. Schwest schreibt separate Dateien mit dem Suffix `_geschwaerzt.pdf` in den Ausgabeordner.
+Die App nutzt Ollama über `127.0.0.1:11434` mit dem gewählten lokalen Modell. Nach der Einrichtung ist die Verarbeitung offline möglich. OCR läuft mit RapidOCR und ONNX Runtime. Die PDFs bleiben im Original erhalten. Schwest schreibt separate Dateien mit dem Suffix `_geschwaerzt.pdf` in den Ausgabeordner.
 
 ## Eigener OpenAI-kompatibler Endpunkt
 

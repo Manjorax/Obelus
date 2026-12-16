@@ -162,6 +162,6 @@ def prepare(model, cancelled, progress):
         if version is None or version < MINIMUM_VERSION:
             raise RuntimeError("Das aktuelle Ollama konnte lokal nicht gestartet werden.")
     if not llm.available():
-        pull(model, cancelled, progress)
+        pull(llm.model, cancelled, progress)
     llm.check()
     return llm

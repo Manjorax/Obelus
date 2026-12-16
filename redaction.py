@@ -44,8 +44,17 @@ class Cancelled(Exception):
 
 class Ollama:
     def __init__(self, model):
-        if model not in MODELS:
-            raise ValueError("Unbekanntes lokales Modell.")
+        model = model.strip()
+        if (len(model) > 250 or not re.fullmatch(
+                r"[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[0-9]+)?"
+                r"(?:/[a-zA-Z0-9][a-zA-Z0-9._-]*)*(?::[a-zA-Z0-9][a-zA-Z0-9._-]*)?",
+                model)):
+            raise ValueError("Gib einen Ollama-Modellnamen ein, zum Beispiel ministral-3:3b.")
+        name = model.rsplit("/", 1)[-1]
+        if ":" not in name:
+            model += ":latest"
+        if model.rsplit("/", 1)[-1].lower().endswith((":cloud", "-cloud", ":cloud-latest")):
+            raise ValueError("Wähle für Ollama ein lokal ausführbares Modell ohne Cloud-Tag.")
         self.model = model
 
     @staticmethod

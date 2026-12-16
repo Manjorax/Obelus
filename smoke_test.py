@@ -13,10 +13,20 @@ from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
 
 
 def run():
+    assert Ollama("qwen3").model == "qwen3:latest"
+    assert Ollama("hf.co/example/model:Q4_K_M").model == "hf.co/example/model:Q4_K_M"
+    try:
+        Ollama("example:cloud")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A cloud-only model was accepted in local mode.")
+
     # A missing model must be fetched even when Ollama is already installed.
     with patch("ollama_setup.Ollama") as ollama, patch("ollama_setup.server_version", return_value=(0, 40, 0)), \
             patch("ollama_setup.pull") as pull_model, patch("ollama_setup.install") as install:
         ollama.return_value.available.return_value = False
+        ollama.return_value.model = MODELS[0]
         prepare(MODELS[0], lambda: False, lambda detail: None)
         assert not install.called
         assert pull_model.call_args.args[0] == MODELS[0]
