@@ -77,11 +77,22 @@ class Ollama:
 
     def available(self):
         tags = self.request("GET", "/api/tags", timeout=5)
-        return self.model in {item.get("name") for item in tags.get("models", [])}
+        for item in tags.get("models", []):
+            if self.model in (item.get("name"), item.get("model")):
+                self.require_local(item)
+                return True
+        return False
+
+    @staticmethod
+    def require_local(details):
+        if details.get("remote_host") or details.get("remote_model"):
+            raise RuntimeError("Das gewählte Ollama-Modell verweist auf einen entfernten Dienst.")
 
     def check(self):
         if not self.available():
             raise RuntimeError(f"Das lokale Modell {self.model} ist nicht verfügbar.")
+        metadata = self.request("POST", "/api/show", json.dumps({"model": self.model}), timeout=15)
+        self.require_local(metadata)
 
     def detect(self, content):
         result = self.request("POST", "/api/chat", json.dumps({
