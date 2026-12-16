@@ -19,9 +19,9 @@ Keine Fundstellen sind Geldbeträge, Paragraphen und Gesetze (§), Fristen und Z
 Versionsnummern, BIC/SWIFT-Codes sowie Namen von Firmen und Behörden. \
 Verwende ein leeres Array, wenn keine dieser Angaben vorkommt.";
 
-const UNITS: [&str; 30] = [
+const UNITS: &[&str] = &[
     "monat", "monate", "monaten", "tag", "tage", "tagen", "woche", "wochen", "jahr", "jahre", "jahren", "stück", "stk", "werktag", "werktage",
-    "werktagen", "mmhg", "min", "c", "kg", "g", "mg", "ml", "cm", "mm", "m", "uhr", "eur", "euro", "prozent",
+    "werktagen", "mmhg", "min", "c", "kg", "g", "mg", "ml", "cm", "mm", "m", "uhr", "eur", "euro", "prozent", "puls", "bic", "swift", "blutdruck", "temperatur", "gewicht",
 ];
 
 /// Verwirft Funde des Modells, die erkennbar keine personenbezogene Angabe sind: Paragraphen,
@@ -36,6 +36,7 @@ pub fn plausible(f: &Finding) -> bool {
     if t.chars().any(|c| c.is_ascii_digit()) && !words.is_empty() && words.iter().all(|w| UNITS.contains(&w.as_str())) {
         return false;
     }
+    let t = t.trim_start_matches("BIC").trim_start_matches(':').trim();
     let bic = (t.len() == 8 || t.len() == 11)
         && t.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
         && t.bytes().take(6).all(|b| b.is_ascii_uppercase());
@@ -283,7 +284,7 @@ mod tests {
     #[test]
     fn implausible_findings_are_dropped() {
         let f = |t: &str| Finding { text: t.into(), kind: Kind::Sonstiges };
-        for t in ["12 Monate", "3. Werktag", "§§ 44 ff. SGB X", "120/80 mmHg", "36,8 °C", "72/min", "4.261,90 €", "31,85 € pro Monat", "2023", "GENODEF1ABC", "COBADEFFXXX"] {
+        for t in ["12 Monate", "3. Werktag", "§§ 44 ff. SGB X", "120/80 mmHg", "36,8 °C", "72/min", "Puls 72/min", "BIC: GENODEF1ABC", "4.261,90 €", "31,85 € pro Monat", "2023", "GENODEF1ABC", "COBADEFFXXX"] {
             assert!(!plausible(&f(t)), "{t}");
         }
         for t in ["0341 1234567", "Anna Müller", "DE89 3704 0044 0532 0130 00", "K-678-31293", "12.03.1984", "Art-12 Tage"] {

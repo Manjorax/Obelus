@@ -33,7 +33,7 @@ Gemessen mit Gemma 3 4B (`gemma-3-4b-it-Q4_K_M.gguf`, ggml-org auf Hugging Face)
 |---|---|---|
 | Regeln allein, Text-PDFs: Namen | 43 % | 97 % |
 | Regeln + Gemma, Text-PDFs: gefunden | 217 von 220 | 219 von 220 |
-| Regeln + Gemma: Falschtreffer bei Ablenkern | 165 von 385 | 4 von 385 |
+| Regeln + Gemma: Falschtreffer bei Ablenkern | 165 von 385 | 4 von 385 (alle vier danach durch Filter für „Puls 72/min“ und „BIC: …“ behoben, nur an einem Dokument nachgemessen) |
 | OCR auf Scans (Regeln allein): gefunden | 170 von 220 | 212 von 220 |
 | OCR auf Scans: nicht lesbar | 20 | 8 |
 | OCR auf Scans: Namen | 26 % | 100 % |
