@@ -60,7 +60,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $file = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
+          $built = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
+          $file = Join-Path $env:RUNNER_TEMP 'Schwest-Setup.exe'
+          Copy-Item $built $file
           gh release view windows *> $null
           if ($LASTEXITCODE -eq 0) { gh release upload windows $file --clobber }
           else { gh release create windows $file --target $env:GITHUB_SHA --latest --title 'Schwest für Windows' --notes 'Windows-Installer (x64). Alles Nötige ist enthalten, das Sprachmodell wird beim ersten Start einmalig geladen.' }
