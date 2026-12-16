@@ -1,15 +1,15 @@
 //! Misst Erkennung und Falschtreffer an einem Korpus aus PDFs mit Lösungsdateien.
 //!
 //! cargo run --release -p schwest-core --example eval -- KORPUS_ORDNER [--pdfium ORDNER]
-//!     [--ocr ORDNER] [--model-url URL --model NAME [--key SCHLÜSSEL]] [--only TEIL]
+//!     [--ocr MODELLORDNER --ort LIBONNXRUNTIME] [--model-url URL --model NAME [--key SCHLÜSSEL]] [--only TEIL]
 //!
 //! Ohne --model-url laufen nur die festen Muster, mit --model-url zusätzlich das Sprachmodell
 //! (zum Beispiel ein lokaler llama-server). Mit --ocr werden Seiten zusätzlich per OCR gelesen.
 //! Lösungsdatei je PDF: `NAME.json` mit {"pii":[{"kind","text"}],"decoys":["..."]}.
 use schwest_core::geom::{Lines, Rect};
-use schwest_core::llm::{Detector, OpenAiEndpoint};
+use schwest_core::llm::{Detector, Finding, OpenAiEndpoint};
 use schwest_core::ocr::Ocr;
-use schwest_core::rules::{exact_pattern, indexed_text, masks_for};
+use schwest_core::rules::{exact_pattern, find_hits, indexed_text};
 use schwest_core::{pages, Cancel, Result};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -28,7 +28,7 @@ struct Truth {
 
 struct Nothing;
 impl Detector for Nothing {
-    fn detect(&self, _: &str) -> Result<Vec<String>> {
+    fn detect(&self, _: &str) -> Result<Vec<Finding>> {
         Ok(vec![])
     }
 }
@@ -36,12 +36,13 @@ impl Detector for Nothing {
 fn main() {
     let mut args = std::env::args().skip(1);
     let corpus = PathBuf::from(args.next().expect("Korpusordner fehlt"));
-    let (mut pdfium_dir, mut ocr_dir, mut url, mut model, mut key, mut only) = (None, None, None, None, String::new(), String::new());
+    let (mut pdfium_dir, mut ocr_dir, mut ort_lib, mut url, mut model, mut key, mut only) = (None, None, None, None, None, String::new(), String::new());
     while let Some(a) = args.next() {
         let v = args.next().expect("Wert fehlt");
         match a.as_str() {
             "--pdfium" => pdfium_dir = Some(PathBuf::from(v)),
             "--ocr" => ocr_dir = Some(PathBuf::from(v)),
+            "--ort" => ort_lib = Some(PathBuf::from(v)),
             "--model-url" => url = Some(v),
             "--model" => model = Some(v),
             "--key" => key = v,
@@ -51,7 +52,7 @@ fn main() {
     }
     let pdfium = pages::load_pdfium(pdfium_dir.as_deref().or(std::env::var_os("SCHWEST_PDFIUM_DIR").map(PathBuf::from).as_deref())).expect("PDFium");
     let use_ocr = ocr_dir.is_some();
-    let ocr = ocr_dir.map(|d| Ocr::load(&d).expect("OCR-Modelle")).unwrap_or_else(Ocr::disabled);
+    let ocr = ocr_dir.map(|d| Ocr::load(&d, &ort_lib.clone().expect("--ort fehlt")).expect("OCR-Modelle")).unwrap_or_else(Ocr::disabled);
     let detector: Box<dyn Detector> = match (url, model) {
         (Some(u), Some(m)) => Box::new(OpenAiEndpoint::new(&u, &m, &key, true).expect("Endpunkt")),
         _ => Box::new(Nothing),
@@ -81,12 +82,12 @@ fn main() {
             let mut detect = |t: &str| detector.detect(t);
             let mut rects: Vec<Rect> = Vec::new();
             for lines in [&native, &scanned] {
-                rects.extend(masks_for(lines, &mut detect, &[], &Cancel::default()).unwrap().rects);
+                rects.extend(find_hits(lines, &mut detect, &[], &Cancel::default()).unwrap().hits.into_iter().map(|h| h.rect));
             }
             let index = indexed_text(&all);
             let covered = |lo: usize, hi: usize| -> (bool, bool) {
-                let segs: Vec<_> = index.positions.iter().filter(|(s, e, _)| *s < hi && *e > lo).collect();
-                let hit = segs.iter().filter(|(_, _, r)| rects.iter().any(|x| x.key() == r.key())).count();
+                let segs: Vec<_> = index.positions.iter().filter(|(s, e, _, _)| *s < hi && *e > lo).collect();
+                let hit = segs.iter().filter(|(_, _, r, _)| rects.iter().any(|x| x.left <= r.left + 0.01 && x.right >= r.right - 0.01 && x.top <= r.top + 0.01 && x.bottom >= r.bottom - 0.01)).count();
                 (!segs.is_empty() && hit == segs.len(), hit > 0)
             };
             for it in &truth.pii {
