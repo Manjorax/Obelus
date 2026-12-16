@@ -2,7 +2,7 @@
 use crate::geom::{Lines, Rect};
 use crate::llm::Finding;
 use crate::marks::{normalize, Kind};
-use crate::{Cancel, Result};
+use crate::{Cancel, Error, Result};
 use fancy_regex::Regex;
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -37,9 +37,15 @@ fn patterns() -> &'static [Regex] {
                 r"(?:Am|An der|An den|Auf dem|Auf der|Im|In der|Zum|Zur|Über den|Unter den)[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ-]+)",
                 r"[ \t]+\d{1,4}(?:[ \t]?[a-zA-Z])?(?![\w]))"
             )),
+            // Datum mit zweistelligem Jahr ("11.01.64"): nur mit Geburts-Beschriftung davor (siehe plausible_dob).
+            re(r"(?<![\w.,])(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\.\d{2}(?![\w]|[.,]\d)"),
+            // Rentenversicherungsnummer: Bereich, Geburtsdatum, Buchstabe, Prüfziffern ("10110164Z973").
+            re(r"(?<!\w)\d{2}(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])\d{2}[A-Z]\d{3}(?!\w)"),
+            // Maskierte IBAN ("DE56***************2168").
+            re(r"(?<!\w)[A-Z]{2}\d{2}[ ]?[*•xX]{4,}(?:[ ]?[*•xX0-9]){0,20}?\d{2,4}(?!\w)"),
             // Postleitzahl und Ort am Zeilenanfang oder nach einem Komma, etwa "10115 Berlin".
             re(concat!(
-                r"(?-i:(?:(?<=\n)|(?<=^)|(?<=, )|(?<=,)|(?<=: ))(?:D-)?(?!00)\d{5}[ \t]+(?!(?:Euro|EUR|Stück|Stk|Mitarbeiter|Personen|Teilnehmer|Tage|Jahre|Seiten|Meter|Kilometer|Gramm|Prozent|Einwohner|Zeichen|Wörter|Mal|Cent)\b)",
+                r"(?-i:(?:(?<=\n)|(?<=^)|(?<=, )|(?<=,)|(?<=: ))[ \t]*(?:D-)?(?!00)\d{5}[ \t]+(?!(?:Euro|EUR|Stück|Stk|Mitarbeiter|Personen|Teilnehmer|Tage|Jahre|Seiten|Meter|Kilometer|Gramm|Prozent|Einwohner|Zeichen|Wörter|Mal|Cent)\b)",
                 r"[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+(?:[ \t]+(?:am|an der|im|ob der|in)[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+|[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+)?)"
             )),
         ]
@@ -159,6 +165,84 @@ pub struct Found {
     pub hits: Vec<Hit>,
     /// Modellfunde, die sich im Text nicht lokalisieren ließen.
     pub unmatched: usize,
+    /// Textblöcke, die ans Sprachmodell gingen, und davon endgültig gescheiterte.
+    pub model_blocks: usize,
+    pub model_failed: usize,
+    /// Letzte Fehlermeldung des Sprachmodells (für die Anzeige, wenn nichts ging).
+    pub model_error: Option<String>,
+}
+
+fn phone_label() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| re(r"(?i)(?:tel(?:efon)?|fon|mobil(?:funk)?|handy|fax|phone|mobile|rufnummer|hotline|durchwahl|erreichbar|anrufen|call)\b[^\n]{0,25}$"))
+}
+
+fn other_label() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        re(concat!(
+            r"(?i)(?:rechnung|rechnungs|invoice|beleg|kunden|kund|kd|referenz|ref|bestell|order|auftrag|vertrag|zähler|zaehler|ident|",
+            r"transaktion|vorgang|ticket|abrechnung|zahlung|buchung|lieferschein|sendungs|tracking|paket|konto|mandat|gläubiger|",
+            r"personal|mitarbeiter|pers|steuer|versicherungs|sozialversicherungs|aktenzeichen|az|id|nr|nummer|number|no|#)[ .\-:#]*$"
+        ))
+    })
+}
+
+/// Datum mit zweistelligem Jahr zählt nur hinter einer Geburts-Beschriftung (Tabellenkopf bis etwa 250 Zeichen davor).
+fn plausible_dob(text: &str, lo: usize) -> bool {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    let label = CELL.get_or_init(|| re(r"(?i)geb(?:urts)?[ .\-]*(?:dat|tag|datum)?\b|geboren"));
+    let from = (lo.saturating_sub(250)..=lo).find(|&i| text.is_char_boundary(i)).unwrap_or(lo);
+    label.is_match(&text[from..lo]).unwrap_or(false)
+}
+
+/// Bei Telefonmustern: Treffer in Links, hinter Rechnungs-/Kunden-/Referenznummer-Beschriftungen und
+/// reine Ziffernfolgen ohne Telefonkontext sind keine Rufnummern.
+fn plausible_phone(text: &str, lo: usize, hi: usize) -> bool {
+    let value = &text[lo..hi];
+    let line_start = text[..lo].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    // Vorheriges Wort aus der Zeile davor mitnehmen, falls die Beschriftung über dem Wert steht.
+    let ctx_start = text[..line_start.saturating_sub(1)].rfind('\n').map(|i| i + 1).unwrap_or(0).max(lo.saturating_sub(120));
+    let ctx_start = (ctx_start..=lo).find(|&i| text.is_char_boundary(i)).unwrap_or(lo);
+    let before = &text[ctx_start..lo];
+    // Teil eines Links oder Dateipfads: das Token (bis Leerzeichen) um den Treffer herum.
+    let token_start = text[..lo].rfind(|c: char| c.is_whitespace()).map(|i| i + 1).unwrap_or(0);
+    let token_end = text[hi..].find(|c: char| c.is_whitespace()).map(|i| hi + i).unwrap_or(text.len());
+    let token = &text[token_start..token_end];
+    let lower = token.to_lowercase();
+    if lower.contains("://") || lower.starts_with("www.") || lower.contains("www.") || lower.starts_with("mailto:") {
+        return false;
+    }
+    if text[token_start..lo].contains(['/', '=', '?', '&', '#', '_']) && !value.starts_with(['+', '(']) && !phone_label().is_match(before.trim_end()).unwrap_or(false) {
+        return false;
+    }
+    let before_line = before.rsplit('\n').next().unwrap_or("");
+    if phone_label().is_match(before_line).unwrap_or(false) || phone_label().is_match(before.trim_end()).unwrap_or(false) {
+        return true;
+    }
+    // Hängt der Wert an Buchstaben oder Unterstrich an ("R-0123456789", "INV_0123456"), ist es eine Kennung.
+    // Mitten in einer Zifferngruppe mit Bindestrich ("1002-02-000629"): Teil einer längeren Nummer.
+    if text[..lo].ends_with(|c: char| c == '-' || c == '/') && text[..lo - 1].ends_with(|d: char| d.is_ascii_digit()) {
+        return false;
+    }
+    if text[..lo].chars().next_back().is_some_and(|c| c == '_' || c == '-' && text[..lo - 1].chars().next_back().is_some_and(|d| d.is_alphabetic())) {
+        return false;
+    }
+    if other_label().is_match(before.trim_end()).unwrap_or(false) {
+        return false;
+    }
+    let digits: String = value.chars().filter(char::is_ascii_digit).collect();
+    let has_sep = value.chars().any(|c| matches!(c, ' ' | '(' | ')' | '/' | '-'));
+    if value.starts_with('+') || (value.starts_with("00") && !value.starts_with("000") && has_sep) {
+        return true;
+    }
+    // Ohne Trenner und ohne Telefonwort nur Mobilfunknummern (015x, 016x, 017x mit 10 bis 11 Ziffern).
+    if !has_sep {
+        return (digits.starts_with("015") || digits.starts_with("016") || digits.starts_with("017")) && (10..=11).contains(&digits.len());
+    }
+    // Mit Trennern: Vorwahl-Ziffernblock (3 bis 6 Ziffern) muss vorn stehen, keine Datums-/Zahlenreihe.
+    let area = value.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("").len();
+    !value.contains(['.', ',']) && (3..=6).contains(&area) && !value.starts_with("000")
 }
 
 pub fn find_hits(
@@ -171,8 +255,9 @@ pub fn find_hits(
     let text = &index.text;
     // Regeln stehen vor Modellfunden: bei Überschneidung zählt die erste Art.
     let mut spans: Vec<(usize, usize, Kind)> = Vec::new();
-    let kinds = [Kind::Email, Kind::Bank, Kind::Telefon, Kind::Datum, Kind::Datum, Kind::Bank, Kind::Adresse, Kind::Adresse];
+    let kinds = [Kind::Email, Kind::Bank, Kind::Telefon, Kind::Datum, Kind::Datum, Kind::Bank, Kind::Adresse, Kind::Datum, Kind::Nummer, Kind::Bank, Kind::Adresse];
     for (i, (p, kind)) in patterns().iter().zip(kinds).enumerate() {
+        let two_digit_year = i == 7;
         if i < LINE_PATTERNS_FROM {
             spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end(), kind)));
         } else {
@@ -181,7 +266,16 @@ pub fn find_hits(
             let mut offset = 0;
             for line in text.split('\n') {
                 if line.len() <= 4000 {
-                    spans.extend(p.find_iter(line).flatten().map(|m| (offset + m.start(), offset + m.end(), kind)));
+                    spans.extend(
+                        p.find_iter(line)
+                            .flatten()
+                            .map(|m| (offset + m.start(), offset + m.end(), kind))
+                            .filter(|&(lo, hi, k)| match k {
+                                Kind::Telefon => plausible_phone(text, lo, hi),
+                                _ if two_digit_year => plausible_dob(text, lo),
+                                _ => true,
+                            }),
+                    );
                 }
                 offset += line.len() + 1;
             }
@@ -215,10 +309,26 @@ pub fn find_hits(
         }
     }
     let mut missed: HashSet<String> = HashSet::new();
+    let (mut model_blocks, mut model_failed, mut model_error) = (0usize, 0usize, None::<String>);
     if !text.trim().is_empty() {
-        for chunk in model_chunks(text.trim(), 1650, 220) {
+        // Zahlenlastige Seiten (Tabellen, Abrechnungen) brauchen viel mehr Token je Zeichen: kleinere Blöcke.
+        let trimmed = text.trim();
+        let digits = trimmed.chars().filter(char::is_ascii_digit).count();
+        let (size, overlap) = if digits * 100 > trimmed.chars().count() * 22 { (800, 100) } else { (1650, 220) };
+        for chunk in model_chunks(trimmed, size, overlap) {
             cancel.check()?;
-            for finding in detector(&chunk)? {
+            model_blocks += 1;
+            // Scheitert ein Block auch nach den Wiederholungen, bleiben für ihn die festen Regeln.
+            let findings = match detector(&chunk) {
+                Ok(f) => f,
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(e) => {
+                    model_failed += 1;
+                    model_error = Some(e.to_string());
+                    continue;
+                }
+            };
+            for finding in findings {
                 let term = finding.text.trim().to_string();
                 let Some(p) = exact_pattern(&term) else { continue };
                 let hits: Vec<_> = p.find_iter(text).flatten().collect();
@@ -248,7 +358,7 @@ pub fn find_hits(
             }
         }
     }
-    Ok(Found { hits: out, unmatched: missed.len() })
+    Ok(Found { hits: out, unmatched: missed.len(), model_blocks, model_failed, model_error })
 }
 
 #[cfg(test)]
@@ -384,5 +494,140 @@ mod tests {
         let h = find_hits(&lines, &mut |_| Ok(vec![]), &extra, &Cancel::default()).unwrap().hits;
         assert_eq!(h.len(), 2);
         assert_eq!(h[0].key, h[1].key);
+    }
+
+    /// Baut aus Textzeilen Segmente je Wort (wie die Textebene einer PDF).
+    fn page(text: &str) -> Lines {
+        text.lines()
+            .enumerate()
+            .map(|(r, l)| {
+                l.split_whitespace()
+                    .enumerate()
+                    .map(|(i, w)| Segment { text: w.into(), rect: Rect { left: i as f32 * 50.0, top: r as f32 * 12.0, right: i as f32 * 50.0 + 40.0, bottom: r as f32 * 12.0 + 10.0 } })
+                    .collect()
+            })
+            .collect()
+    }
+    fn rule_hits(text: &str) -> Vec<String> {
+        find_hits(&page(text), &mut |_| Ok(vec![]), &[], &Cancel::default()).unwrap().hits.into_iter().map(|h| h.text).collect()
+    }
+    fn phones(text: &str) -> Vec<String> {
+        find_hits(&page(text), &mut |_| Ok(vec![]), &[], &Cancel::default()).unwrap().hits.into_iter().filter(|h| h.kind == Kind::Telefon).map(|h| h.text).collect()
+    }
+
+    #[test]
+    fn real_phone_numbers_still_found() {
+        assert_eq!(phones("Tel: 0511/925-2887"), vec!["0511/925-2887"]);
+        assert_eq!(phones("Telefon 030 1234567"), vec!["030 1234567"]);
+        assert_eq!(phones("Erreichbar unter +49 170 1234567"), vec!["+49 170 1234567"]);
+        assert_eq!(phones("Mobil: 01701234567"), vec!["01701234567"]);
+        assert_eq!(phones("01761234567"), vec!["01761234567"]);
+        assert_eq!(phones("Fax: 0511 9252888"), vec!["0511 9252888"]);
+        assert_eq!(phones("Hotline 0800 1234567"), vec!["0800 1234567"]);
+        assert_eq!(phones("Rufen Sie an: (0351) 123456").len(), 1);
+    }
+
+    #[test]
+    fn invoice_numbers_and_links_are_no_phone_numbers() {
+        // Synthetisch nachgebaut nach Hetzner-, Telekom- und Stromrechnungen.
+        let hetzner = "Hetzner Online GmbH\nRechnungsnummer: 087000123456\nKundennummer: K0123456789\n\
+            Rechnung online abrufen: https://accounts.hetzner.com/invoice/087000123456\n\
+            Link: https://accounts.hetzner.com/invoice/0870001234567/download\nBestellnummer 0123456789 vom Auftrag\n\
+            Referenz 0049123456789 Zahlung\nRechnungsnr.\n087000123456\nUSt-IdNr. DE812871812\nServer #0123456789 Standort FSN1";
+        assert!(phones(hetzner).is_empty(), "{:?}", phones(hetzner));
+        let telekom = "Telekom Deutschland GmbH\nRechnung 0321456789012 vom 05.11.2025\nKundennummer 0123456789\nBeleg-Nr. 0210045678\n\
+            Rechnungsnummer 0321 4567 8901 2\nOnline-Rechnung: www.telekom.de/rechnung/0321456789012\nBuchungskonto 0123456789\n\
+            Vertragsnummer: 0345123456\nAbrechnungszeitraum 01.10.2025 bis 31.10.2025\nBetrag 1.234.567,89 EUR";
+        assert!(phones(telekom).is_empty(), "{:?}", phones(telekom));
+        let strom = "Stadtwerke Beispielstadt\nZählernummer 0012345678\nZählpunkt DE0012345678901234567890123456789\n\
+            Kundennummer 0123 456 789\nRechnung Nr. 0098-7654321\nVerbrauch 3.456 kWh Abschlag 0123456\nMandatsreferenz 0000123456\n\
+            Download unter https://portal.stadtwerke-beispiel.de/rechnung?id=0123456789&k=0987654321";
+        assert!(phones(strom).is_empty(), "{:?}", phones(strom));
+        // Rechnungsnummer ohne Beschriftung in der Zeile, reine Ziffern.
+        assert!(phones("R-0123456789").is_empty());
+        assert!(phones("0123456789").is_empty());
+        assert!(phones("INV_0123456789").is_empty());
+    }
+
+    /// Synthetischer Bezügebescheid: dichtes Monospace-Layout, zwei Spalten, Wasserzeichen-Störungen.
+    const PAYROLL: &str = "Aktenzeichen\n\
+Kd-Nr Abr Personal-Nr Arbeitgeber-Nr Dienstst UST Sachb\n\
+1002-02-000629 6 0000000000 1 00210 13000 3425 7 1 08.25 08.25\n\
+Vertrauliche Personalsache\n\
+02/NLBV-Ref. 21- 30149 Hannover\n\
+0002 22\n\
+  Max Mustermann\n\
+  Beispielreferat 13\n\
+  Musterstr. 14\n\
+  30449 Hannover\n\
+Gehaltsmitteilung für September 2025\n\
+Ansprechpartner/in (Bezüge): Tel: 0511/925-2887\n\
+Postfachnummer: 44482543\n\
+BIC IBAN\n\
+SPKHDE2HXXX DE56***************2168\n\
+Geburts-Datum Versicherungs-Nr SV Kinderfreib.\n\
+V 11.01.64 10110164Z973 4 2,0\n\
+Abrechnungsergebnisse lfd. Monat Vormonate Summen Monat Jahr\n\
+Stpfl. Brutto 3863,97 34600,66\n\
+Lohnsteuer 512,41 4568,78\n\
+KV-Brutto 3980,57 35640,45\n\
+JLL Grundentgelt 3358,12\n\
+NNL VersAnt ZVK 32,24\n\
+JLL Mitv. Wohnung 590,00\n\
+Muster Muster 20020 TV-L AN 10080\n\
+01.02.24 9a NIW 03\n\
+Auszahlungsbetrag 1927,80\n\
+*IBAN:\n\
+DE57***************6827\n\
+Überweisungsbetrag 1927,80\n\
+KIND-NAME GEB.DAT O S F P Z S V G.-BIS\n\
+Kerstin 15.03.12 J\n\
+Stefan 17.07.15 J\n\
+Steuer-ID 51032798549\n";
+
+    #[test]
+    fn payroll_sensitive_fields_found_and_numbers_left_alone() {
+        let hits = rule_hits(PAYROLL);
+        for expected in ["0511/925-2887", "DE56***************2168", "DE57***************6827", "10110164Z973", "11.01.64", "15.03.12", "17.07.15", "51032798549", "Musterstr. 14", "30449 Hannover"] {
+            assert!(hits.iter().any(|h| h == expected), "{expected} fehlt in {hits:?}");
+        }
+        for harmless in ["3863,97", "34600,66", "1927,80", "3358,12", "20020", "10080", "01.02.24", "08.25", "00210", "44482543", "1002-02-000629", "0000000000"] {
+            assert!(!hits.iter().any(|h| h.contains(harmless)), "{harmless} zu Unrecht in {hits:?}");
+        }
+    }
+
+    #[test]
+    fn dense_payroll_survives_failing_and_flaky_model() {
+        let lines = page(PAYROLL);
+        // Modell scheitert immer: Regeln bleiben, nichts bricht ab.
+        let all_fail = find_hits(&lines, &mut |_| Err(Error::msg("Das Modell hat keine vollständige Antwort geliefert.")), &[], &Cancel::default()).unwrap();
+        assert!(all_fail.model_blocks > 1);
+        assert_eq!(all_fail.model_failed, all_fail.model_blocks);
+        assert!(all_fail.hits.iter().any(|h| h.text == "0511/925-2887"));
+        // Jeder zweite Block scheitert, der andere liefert einen Namen.
+        let mut n = 0;
+        let flaky = find_hits(
+            &lines,
+            &mut |_| {
+                n += 1;
+                if n % 2 == 0 { Err(Error::msg("kaputt")) } else { Ok(vec![Finding { text: "Max Mustermann".into(), kind: Kind::Person }]) }
+            },
+            &[],
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert!(flaky.model_failed >= 1 && flaky.model_failed < flaky.model_blocks);
+        assert!(flaky.hits.iter().any(|h| h.kind == Kind::Person));
+        // Abbruch durch die Person bleibt ein Abbruch.
+        assert!(matches!(find_hits(&lines, &mut |_| Err(Error::Cancelled), &[], &Cancel::default()), Err(Error::Cancelled)));
+    }
+
+    #[test]
+    fn number_heavy_text_uses_smaller_model_blocks() {
+        let dense = "3863,97 34600,66 512,41 4568,78\n".repeat(120);
+        let lines = page(&dense);
+        let mut sizes = vec![];
+        let _ = find_hits(&lines, &mut |c| { sizes.push(c.chars().count()); Ok(vec![]) }, &[], &Cancel::default()).unwrap();
+        assert!(sizes.iter().all(|&s| s <= 800), "{sizes:?}");
     }
 }
