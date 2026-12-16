@@ -25,7 +25,7 @@ Unter Windows x64 mit Python 3.12:
 ```powershell
 python -m pip install -r requirements-build.txt
 python smoke_test.py
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name Schwest --collect-all rapidocr_onnxruntime --collect-binaries onnxruntime schwest.py
+python -m PyInstaller --noconfirm --clean Schwest.spec
 ```
 
 Der Workflow **Windows EXE** baut die Datei, prüft sie auf Windows und legt sie im Repo ab. Der Smoke-Test prüft den OCR- und PDF-Export mit einem Modell-Ersatz. Der Modell-Download ist getrennt von der EXE.
