@@ -41,13 +41,46 @@ fn ocr_err(e: impl std::fmt::Display) -> Error {
     Error::msg(format!("OCR fehlgeschlagen: {e}"))
 }
 
-/// Zeilenbox in Bildpixeln.
+/// Zeilenbox in Bildpixeln. `left..bottom` ist immer das umschließende Rechteck;
+/// `tilt` enthält bei schräg liegenden Zeilen (gescannte Blätter) Winkel, halbe Länge und halbe Höhe.
 #[derive(Clone, Copy, Debug)]
 struct PxBox {
     left: f32,
     top: f32,
     right: f32,
     bottom: f32,
+    tilt: Option<(f32, f32, f32)>,
+}
+
+impl PxBox {
+    fn plain(left: f32, top: f32, right: f32, bottom: f32) -> Self {
+        Self { left, top, right, bottom, tilt: None }
+    }
+}
+
+/// Bildausschnitt einer (ggf. schrägen) Zeile, gerade gerichtet auf die Zielgröße.
+fn tensor_line(img: &Image, area: PxBox, out_w: usize, out_h: usize) -> Vec<f32> {
+    let Some((angle, hw, hh)) = area.tilt else { return tensor_bgr(img, area, out_w, out_h) };
+    let (iw, ih) = (img.width as usize, img.height as usize);
+    let (cx, cy) = ((area.left + area.right) / 2.0, (area.top + area.bottom) / 2.0);
+    let (sin, cos) = angle.sin_cos();
+    let mut out = vec![0f32; 3 * out_w * out_h];
+    for y in 0..out_h {
+        let v = ((y as f32 + 0.5) / out_h as f32 - 0.5) * 2.0 * hh;
+        for x in 0..out_w {
+            let u = ((x as f32 + 0.5) / out_w as f32 - 0.5) * 2.0 * hw;
+            let sx = (cx + u * cos - v * sin - 0.5).clamp(0.0, iw as f32 - 1.0);
+            let sy = (cy + u * sin + v * cos - 0.5).clamp(0.0, ih as f32 - 1.0);
+            let (x0, fx, y0, fy) = (sx.floor() as usize, sx - sx.floor(), sy.floor() as usize, sy - sy.floor());
+            let (x1, y1) = ((x0 + 1).min(iw - 1), (y0 + 1).min(ih - 1));
+            for c in 0..3 {
+                let at = |xx: usize, yy: usize| img.rgb[(yy * iw + xx) * 3 + c] as f32;
+                let val = at(x0, y0) * (1.0 - fx) * (1.0 - fy) + at(x1, y0) * fx * (1.0 - fy) + at(x0, y1) * (1.0 - fx) * fy + at(x1, y1) * fx * fy;
+                out[(2 - c) * out_w * out_h + y * out_w + x] = (val / 255.0 - MEAN_STD) / MEAN_STD;
+            }
+        }
+    }
+    out
 }
 
 /// Bildausschnitt als normierter BGR-Tensor (NCHW) in der Zielgröße, bilinear skaliert.
@@ -100,8 +133,10 @@ fn boxes_from_map(map: &[f32], w: usize, h: usize) -> Vec<PxBox> {
         queue.push_back(start);
         let (mut l, mut t, mut r, mut b) = (w, h, 0usize, 0usize);
         let (mut sum, mut count) = (0f32, 0usize);
+        let mut pixels: Vec<(f32, f32)> = Vec::new();
         while let Some(i) = queue.pop_front() {
             let (x, y) = (i % w, i / w);
+            pixels.push((x as f32, y as f32));
             l = l.min(x);
             r = r.max(x);
             t = t.min(y);
@@ -125,12 +160,43 @@ fn boxes_from_map(map: &[f32], w: usize, h: usize) -> Vec<PxBox> {
             continue;
         }
         let d = bw * bh * UNCLIP_RATIO / (2.0 * (bw + bh));
-        boxes.push(PxBox {
-            left: (l as f32 - d).max(0.0),
-            top: (t as f32 - d).max(0.0),
-            right: (r as f32 + 1.0 + d).min(w as f32),
-            bottom: (b as f32 + 1.0 + d).min(h as f32),
-        });
+        // Schräge Zeilen: Neigung aus der Ausgleichsgeraden durch die Punkte der Zeile.
+        let n = pixels.len() as f32;
+        let (mx, my) = (pixels.iter().map(|p| p.0).sum::<f32>() / n, pixels.iter().map(|p| p.1).sum::<f32>() / n);
+        let var_x: f32 = pixels.iter().map(|p| (p.0 - mx) * (p.0 - mx)).sum();
+        let cov: f32 = pixels.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+        let angle = if bw > 4.0 * bh && var_x > 0.0 { (cov / var_x).atan() } else { 0.0 };
+        if angle.abs() > 0.004 && angle.abs() < 0.2 {
+            let (sin, cos) = angle.sin_cos();
+            let (mut u0, mut u1, mut v0, mut v1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+            for &(x, y) in &pixels {
+                let (u, v) = ((x - mx) * cos + (y - my) * sin, -(x - mx) * sin + (y - my) * cos);
+                u0 = u0.min(u);
+                u1 = u1.max(u);
+                v0 = v0.min(v);
+                v1 = v1.max(v);
+            }
+            let (rw, rh) = (u1 - u0 + 1.0, v1 - v0 + 1.0);
+            let d = rw * rh * UNCLIP_RATIO / (2.0 * (rw + rh));
+            let (hw, hh) = ((rw + 2.0 * d) / 2.0, (rh + 2.0 * d) / 2.0);
+            let (cu, cv) = ((u0 + u1) / 2.0, (v0 + v1) / 2.0);
+            let (cx, cy) = (mx + cu * cos - cv * sin + 0.5, my + cu * sin + cv * cos + 0.5);
+            let (ex, ey) = (hw * cos.abs() + hh * sin.abs(), hw * sin.abs() + hh * cos.abs());
+            boxes.push(PxBox {
+                left: (cx - ex).max(0.0),
+                top: (cy - ey).max(0.0),
+                right: (cx + ex).min(w as f32),
+                bottom: (cy + ey).min(h as f32),
+                tilt: Some((angle, hw, hh)),
+            });
+            continue;
+        }
+        boxes.push(PxBox::plain(
+            (l as f32 - d).max(0.0),
+            (t as f32 - d).max(0.0),
+            (r as f32 + 1.0 + d).min(w as f32),
+            (b as f32 + 1.0 + d).min(h as f32),
+        ));
     }
     boxes
 }
@@ -229,7 +295,7 @@ impl Ocr {
         }
         let round32 = |v: f32| ((v / 32.0).round().max(1.0) as usize) * 32;
         let (rw, rh) = (round32(w * ratio), round32(h * ratio));
-        let input = tensor_bgr(image, PxBox { left: 0.0, top: 0.0, right: w, bottom: h }, rw, rh);
+        let input = tensor_bgr(image, PxBox::plain(0.0, 0.0, w, h), rw, rh);
         let tensor = Tensor::from_array(([1usize, 3, rh, rw], input)).map_err(ocr_err)?;
         let outputs = engines.detector.run(ort::inputs![tensor]).map_err(ocr_err)?;
         let (shape, map) = outputs[0].try_extract_tensor::<f32>().map_err(ocr_err)?;
@@ -237,14 +303,23 @@ impl Ocr {
         let (sx, sy) = (w / mw as f32, h / mh as f32);
         Ok(boxes_from_map(map, mw, mh)
             .into_iter()
-            .map(|b| PxBox { left: b.left * sx, top: b.top * sy, right: (b.right * sx).min(w), bottom: (b.bottom * sy).min(h) })
+            .map(|b| PxBox {
+                left: b.left * sx,
+                top: b.top * sy,
+                right: (b.right * sx).min(w),
+                bottom: (b.bottom * sy).min(h),
+                tilt: b.tilt.map(|(a, hw, hh)| (a, hw * (sx + sy) / 2.0, hh * (sx + sy) / 2.0)),
+            })
             .collect())
     }
 
     fn recognize(engines: &mut Engines, image: &Image, area: PxBox) -> Result<Vec<(String, PxBox)>> {
-        let (aw, ah) = ((area.right - area.left).max(1.0), (area.bottom - area.top).max(1.0));
+        let (aw, ah) = match area.tilt {
+            Some((_, hw, hh)) => ((2.0 * hw).max(1.0), (2.0 * hh).max(1.0)),
+            None => ((area.right - area.left).max(1.0), (area.bottom - area.top).max(1.0)),
+        };
         let width = ((REC_HEIGHT as f32 * aw / ah).ceil() as usize).clamp(16, 4000);
-        let input = tensor_bgr(image, area, width, REC_HEIGHT);
+        let input = tensor_line(image, area, width, REC_HEIGHT);
         let tensor = Tensor::from_array(([1usize, 3, REC_HEIGHT, width], input)).map_err(ocr_err)?;
         let outputs = engines.recognizer.run(ort::inputs![tensor]).map_err(ocr_err)?;
         let (shape, probs) = outputs[0].try_extract_tensor::<f32>().map_err(ocr_err)?;
@@ -259,7 +334,27 @@ impl Ocr {
         Ok(words_from_chars(&chars, steps)
             .into_iter()
             .map(|(text, from, to)| {
-                (text, PxBox { left: area.left + aw * from / steps as f32, top: area.top, right: area.left + aw * to / steps as f32, bottom: area.bottom })
+                let (f, t) = (from / steps as f32, to / steps as f32);
+                let word = match area.tilt {
+                    None => PxBox::plain(area.left + aw * f, area.top, area.left + aw * t, area.bottom),
+                    Some((angle, hw, hh)) => {
+                        // Wortrechteck: umschließendes Rechteck der vier Ecken im geneigten Streifen.
+                        let (cx, cy) = ((area.left + area.right) / 2.0, (area.top + area.bottom) / 2.0);
+                        let (sin, cos) = angle.sin_cos();
+                        let (mut l, mut tp, mut r, mut bt) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+                        for u in [(f - 0.5) * 2.0 * hw, (t - 0.5) * 2.0 * hw] {
+                            for v in [-hh, hh] {
+                                let (x, y) = (cx + u * cos - v * sin, cy + u * sin + v * cos);
+                                l = l.min(x);
+                                r = r.max(x);
+                                tp = tp.min(y);
+                                bt = bt.max(y);
+                            }
+                        }
+                        PxBox::plain(l, tp, r, bt)
+                    }
+                };
+                (text, word)
             })
             .collect())
     }

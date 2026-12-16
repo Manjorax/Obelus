@@ -1,7 +1,7 @@
 //! Misst Erkennung und Falschtreffer an einem Korpus aus PDFs mit Lösungsdateien.
 //!
 //! cargo run --release -p schwest-core --example eval -- KORPUS_ORDNER [--pdfium ORDNER]
-//!     [--ocr MODELLORDNER --ort LIBONNXRUNTIME] [--model-url URL --model NAME [--key SCHLÜSSEL]] [--only TEIL]
+//!     [--ocr MODELLORDNER --ort LIBONNXRUNTIME] [--model-url URL --model NAME [--key SCHLÜSSEL]] [--only TEIL] [--log-model]
 //!
 //! Ohne --model-url laufen nur die festen Muster, mit --model-url zusätzlich das Sprachmodell
 //! (zum Beispiel ein lokaler llama-server). Mit --ocr werden Seiten zusätzlich per OCR gelesen.
@@ -26,6 +26,18 @@ struct Truth {
     decoys: Vec<String>,
 }
 
+/// Gibt jede Fundstelle des Sprachmodells auf stderr aus (mit --log-model).
+struct Logged(Box<dyn Detector>);
+impl Detector for Logged {
+    fn detect(&self, text: &str) -> Result<Vec<Finding>> {
+        let found = self.0.detect(text)?;
+        for f in &found {
+            eprintln!("MODELL [{:?}] {}", f.kind, f.text);
+        }
+        Ok(found)
+    }
+}
+
 struct Nothing;
 impl Detector for Nothing {
     fn detect(&self, _: &str) -> Result<Vec<Finding>> {
@@ -37,7 +49,12 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let corpus = PathBuf::from(args.next().expect("Korpusordner fehlt"));
     let (mut pdfium_dir, mut ocr_dir, mut ort_lib, mut url, mut model, mut key, mut only) = (None, None, None, None, None, String::new(), String::new());
+    let mut log_model = false;
     while let Some(a) = args.next() {
+        if a == "--log-model" {
+            log_model = true;
+            continue;
+        }
         let v = args.next().expect("Wert fehlt");
         match a.as_str() {
             "--pdfium" => pdfium_dir = Some(PathBuf::from(v)),
@@ -54,7 +71,10 @@ fn main() {
     let use_ocr = ocr_dir.is_some();
     let ocr = ocr_dir.map(|d| Ocr::load(&d, &ort_lib.clone().expect("--ort fehlt")).expect("OCR-Modelle")).unwrap_or_else(Ocr::disabled);
     let detector: Box<dyn Detector> = match (url, model) {
-        (Some(u), Some(m)) => Box::new(OpenAiEndpoint::new(&u, &m, &key, true).expect("Endpunkt")),
+        (Some(u), Some(m)) => {
+            let endpoint: Box<dyn Detector> = Box::new(OpenAiEndpoint::new(&u, &m, &key, true).expect("Endpunkt"));
+            if log_model { Box::new(Logged(endpoint)) } else { endpoint }
+        }
         _ => Box::new(Nothing),
     };
 
@@ -69,6 +89,7 @@ fn main() {
         let truth: Truth = serde_json::from_str(&raw).unwrap();
         let doc = pages::open(&pdfium, file).unwrap();
         let name = file.file_name().unwrap().to_string_lossy().to_string();
+        let mut status = vec![0u8; truth.pii.len()]; // 0 nie gelesen, 1 gefunden, 2 übersehen
         for page in doc.pages().iter() {
             let (w, h) = (page.width().value, page.height().value);
             let scale = pages::scale_for(w, h);
@@ -78,6 +99,11 @@ fn main() {
                 Some(img) => ocr.lines(img, scale, &native).unwrap(),
                 None => vec![],
             };
+            if std::env::var_os("SCHWEST_EVAL_DUMP").is_some() {
+                for row in &scanned {
+                    eprintln!("OCR {name}: {}", row.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "));
+                }
+            }
             let all: Lines = native.iter().chain(scanned.iter()).cloned().collect();
             let mut detect = |t: &str| detector.detect(t);
             let mut rects: Vec<Rect> = Vec::new();
@@ -90,23 +116,14 @@ fn main() {
                 let hit = segs.iter().filter(|(_, _, r, _)| rects.iter().any(|x| x.left <= r.left + 0.01 && x.right >= r.right - 0.01 && x.top <= r.top + 0.01 && x.bottom >= r.bottom - 0.01)).count();
                 (!segs.is_empty() && hit == segs.len(), hit > 0)
             };
-            for it in &truth.pii {
-                let entry = per_kind.entry(it.kind.clone()).or_default();
+            for (i, it) in truth.pii.iter().enumerate() {
                 let found: Vec<_> = exact_pattern(&it.text).map(|p| p.find_iter(&index.text).flatten().map(|m| (m.start(), m.end())).collect()).unwrap_or_default();
                 if found.is_empty() {
-                    // Auf einer anderen Seite oder von der Texterkennung anders gelesen.
-                    if doc.pages().len() == 1 || scanned.len() > 0 {
-                        entry.2 += 1;
-                        problems.push(format!("{name}: NICHT GELESEN [{}] {}", it.kind, it.text));
-                    }
                     continue;
                 }
-                if found.iter().all(|(a, b)| covered(*a, *b).0) {
-                    entry.0 += 1;
-                } else {
-                    entry.1 += 1;
-                    problems.push(format!("{name}: ÜBERSEHEN [{}] {}", it.kind, it.text));
-                }
+                // Seitenübergreifend: einmal übersehen zählt als übersehen, sonst gefunden.
+                let ok = found.iter().all(|(a, b)| covered(*a, *b).0);
+                status[i] = if !ok { 2 } else if status[i] == 2 { 2 } else { 1 };
             }
             for d in &truth.decoys {
                 let Some(p) = exact_pattern(d) else { continue };
@@ -116,6 +133,20 @@ fn main() {
                         decoys_hit += 1;
                         problems.push(format!("{name}: FALSCHTREFFER {d}"));
                     }
+                }
+            }
+        }
+        for (it, st) in truth.pii.iter().zip(&status) {
+            let entry = per_kind.entry(it.kind.clone()).or_default();
+            match st {
+                1 => entry.0 += 1,
+                2 => {
+                    entry.1 += 1;
+                    problems.push(format!("{name}: ÜBERSEHEN [{}] {}", it.kind, it.text));
+                }
+                _ => {
+                    entry.2 += 1;
+                    problems.push(format!("{name}: NICHT GELESEN [{}] {}", it.kind, it.text));
                 }
             }
         }
