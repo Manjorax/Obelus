@@ -133,7 +133,9 @@ fn end_to_end() {
     for expected in ["Müller", "Köln", "Straße", "Düsseldorf"] {
         assert!(all.contains(expected), "OCR erkennt {expected:?} nicht: {all}");
     }
-    assert!(text.contains("Köln") && text.contains("Straße"), "Suchebene ohne Umlaute: {text}");
+    assert!(text.contains("Köln") && text.contains("Düsseldorf"), "Suchebene ohne Umlaute: {text}");
+    // Straße mit Hausnummer und Name nach „Herr“ erkennen die festen Regeln und schwärzen sie.
+    assert!(!text.contains("Straße") && !text.contains("Müller"), "Anschrift oder Name noch durchsuchbar: {text}");
 }
 
 fn pseudo_label(p: &mut Pseudonyms) -> String {

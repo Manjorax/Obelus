@@ -44,6 +44,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Laufzeitdateien laden (PDFium, llama.cpp, OCR-Modelle)
         run: python scripts/fetch_assets.py
+      - name: Lizenztexte der Rust-Bibliotheken sammeln
+        run: |
+          cargo fetch --locked
+          python scripts/gen_crate_licenses.py
       - name: Tauri-Werkzeug installieren
         run: cargo install tauri-cli --version "^2" --locked
       - name: Installer bauen

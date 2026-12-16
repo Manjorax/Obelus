@@ -11,6 +11,9 @@ fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("gültiges Muster")
 }
 
+/// Ab diesem Index in `patterns()` wird zeilenweise gesucht (alle Muster, keines geht über Zeilen).
+const LINE_PATTERNS_FROM: usize = 0;
+
 fn patterns() -> &'static [Regex] {
     static CELL: OnceLock<Vec<Regex>> = OnceLock::new();
     CELL.get_or_init(|| {
@@ -19,6 +22,26 @@ fn patterns() -> &'static [Regex] {
             re(r"(?<!\w)[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}(?!\w)"),
             re(r"(?<!\w)(?:\+\d{1,3}|00\d{1,3}|0\d)(?:[ ()/\-]*\d){6,14}(?!\w)"),
             re(r"\b\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}\b"),
+            // Datum mit Monatsnamen, etwa "12. März 1984".
+            re(concat!(
+                r"(?i)(?<![\w])\d{1,2}\.?[ \t]*(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|",
+                r"jan|feb|mär|mrz|apr|jun|jul|aug|sep|sept|okt|nov|dez)\.?[ \t]*(?:19|20)\d{2}(?!\d)"
+            )),
+            // Kartennummern mit 16 Ziffern in Vierergruppen.
+            re(r"(?<![\w-])(?:\d{4}[ -]){3}\d{4}(?![\w-])"),
+            // Straße mit Hausnummer, etwa "Königsberger Straße 112a", "Karl-Liebknecht-Straße 3" oder "Am Mühlenweg 42".
+            re(concat!(
+                r"(?-i:\b(?:[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ-]*(?:stra(?:ß|ss)e|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|stieg|steig|pfad)|",
+                r"(?:[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.'-]*[ \t]+){1,2}(?:Stra(?:ß|ss)e|Str\.|Weg|Allee|Platz|Gasse|Ring|Damm|Ufer|Chaussee|Stieg|Steig|Pfad)|",
+                r"[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ]*(?:-[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ]*)*-(?:Stra(?:ß|ss)e|Weg|Allee|Platz|Gasse|Ring|Damm|Ufer|Chaussee)|",
+                r"(?:Am|An der|An den|Auf dem|Auf der|Im|In der|Zum|Zur|Über den|Unter den)[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ-]+)",
+                r"[ \t]+\d{1,4}(?:[ \t]?[a-zA-Z])?(?![\w]))"
+            )),
+            // Postleitzahl und Ort am Zeilenanfang oder nach einem Komma, etwa "10115 Berlin".
+            re(concat!(
+                r"(?-i:(?:(?<=\n)|(?<=^)|(?<=, )|(?<=,)|(?<=: ))(?:D-)?(?!00)\d{5}[ \t]+(?!(?:Euro|EUR|Stück|Stk|Mitarbeiter|Personen|Teilnehmer|Tage|Jahre|Seiten|Meter|Kilometer|Gramm|Prozent|Einwohner|Zeichen|Wörter|Mal|Cent)\b)",
+                r"[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+(?:[ \t]+(?:am|an der|im|ob der|in)[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+|[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+)?)"
+            )),
         ]
     })
 }
@@ -30,17 +53,41 @@ fn id_label() -> &'static Regex {
             r"(?i)(?<![\w-])(?:",
             r"(?:steuer|patienten|personen|kunden|personal|mitarbeiter|mitglieds?|teilnehmer|benutzer)[ -]*id",
             r"(?:[ -]*(?:nummer|nr\.?))?|",
-            r"(?:registrierungs?|registrier|reg\.?|register|identifikations|identitäts|ausweis|dokumenten?|",
+            r"(?:registrierungs?|registrier|reg\.?|register|identifikations|identitäts|(?:personal|kinder)?ausweis|reisepass|dokumenten?|führerschein|konto|",
             r"pass|versicherungs|sozialversicherungs|steuer|patienten|kunden|personal|mitarbeiter|",
             r"mitglieds?|teilnehmer|matrikel|verfahrens|vorgangs|referenz|fall)[ .-]*(?:nummer|nr\.?)|",
-            r"id(?:[ -]*(?:nummer|nr\.?|number|no\.?))?|aktenzeichen|",
+            r"id(?:[ -]*(?:nummer|nr\.?|number|no\.?))?|aktenzeichen|(?:ihr|unser|mein|dein)[ ]+(?:zeichen|az)|geschäftszeichen|gz\.?|az\.?|",
             r"(?:registration|identification|passport|document|tax[ -]+id|patient|customer|employee|",
             r"membership|reference|case)[ -]+(?:id|number|no\.?))",
             r"(?![\w-])[ \t]*(?:[:=#–—-][ \t]*|(?:lautet|ist)[ \t]+)?",
             r"(?:\n[ \t]*)?",
             r"(?P<value>(?:[A-Z]{1,8}[ \t]+)?(?=[A-Z0-9._/-]*\d)[A-Z0-9]+",
-            r"(?:[./_-][A-Z0-9]+)*(?:[ \t]+\d{2,}){0,5})(?![\w-])",
+            r"(?:[./_-][A-Z0-9]+)*(?:[ \t]+(?:\d{2,}|(?-i:[A-Z])[ \t]?\d{2,})){0,5})(?![\w-])",
         ))
+    })
+}
+
+const NAME_TOKEN: &str = r"[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’-]+";
+
+/// Personennamen nach Beschriftungen ("Name:", "Patient:") und nach Anreden ("Frau Dr. Müller").
+fn name_rules() -> &'static [Regex] {
+    static CELL: OnceLock<Vec<Regex>> = OnceLock::new();
+    CELL.get_or_init(|| {
+        let title = r"(?:(?:Dr|Prof|Dipl|Ing|med|jur|rer|nat)\.[ \t]*)*";
+        let name = format!(r"{NAME_TOKEN}(?:[ \t]+(?:(?:von|van|de|der|den|zu|zur|du|di|el|al|bin|ibn)[ \t]+)?{NAME_TOKEN}){{0,3}}");
+        vec![
+            re(&format!(
+                concat!(
+                    r"(?i:(?<![\w-])(?:vor|nach|familien|zu)?name|patient(?:in)?|antragsteller(?:/in|in)?|mieter(?:/in|in)?|vermieter(?:/in|in)?|",
+                    r"kunde|kundin|empfänger(?:/in|in)?|absender(?:/in|in)?|ansprechpartner(?:/in|in)?|kontaktperson|versicherungsnehmer(?:/in|in)?|",
+                    r"vertreten[ ]durch|geschäftsführer(?:/in|in)?|inhaber(?:/in|in)?|arbeitnehmer(?:/in|in)?|ehepartner(?:/in|in)?|unterzeichner(?:/in|in)?)",
+                    r"(?![\w-])[ \t]*:[ \t]*(?P<value>(?-i:(?:(?:Herrn?|Frau)[ \t]+)?{title}{name}))"
+                ),
+                title = title,
+                name = name
+            )),
+            re(&format!(r"(?-i:(?<![\w-])(?:Herrn?|Frau)[ \t]+(?P<value>{title}{name}))", title = title, name = name)),
+        ]
     })
 }
 
@@ -124,11 +171,44 @@ pub fn find_hits(
     let text = &index.text;
     // Regeln stehen vor Modellfunden: bei Überschneidung zählt die erste Art.
     let mut spans: Vec<(usize, usize, Kind)> = Vec::new();
-    let kinds = [Kind::Email, Kind::Bank, Kind::Telefon, Kind::Datum];
-    for (p, kind) in patterns().iter().zip(kinds) {
-        spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end(), kind)));
+    let kinds = [Kind::Email, Kind::Bank, Kind::Telefon, Kind::Datum, Kind::Datum, Kind::Bank, Kind::Adresse, Kind::Adresse];
+    for (i, (p, kind)) in patterns().iter().zip(kinds).enumerate() {
+        if i < LINE_PATTERNS_FROM {
+            spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end(), kind)));
+        } else {
+            // Anschriften stehen innerhalb einer Zeile. Zeilenweise suchen hält die Laufzeit linear
+            // (auf Text über etwa 64 KB bricht die Regex-Engine mit Unicode-Klassen sonst stark ein).
+            let mut offset = 0;
+            for line in text.split('\n') {
+                if line.len() <= 4000 {
+                    spans.extend(p.find_iter(line).flatten().map(|m| (offset + m.start(), offset + m.end(), kind)));
+                }
+                offset += line.len() + 1;
+            }
+        }
     }
-    spans.extend(id_label().captures_iter(text).flatten().filter_map(|c| c.name("value")).map(|m| (m.start(), m.end(), Kind::Nummer)));
+    // Blockweise (höchstens etwa 16 KB, an Zeilenenden getrennt), damit lange Texte linear bleiben.
+    let mut offset = 0;
+    while offset < text.len() {
+        let mut end = (offset + 16_000).min(text.len());
+        if end < text.len() {
+            end = text[offset..end].rfind('\n').map(|i| offset + i + 1).unwrap_or_else(|| (end..text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len()));
+        }
+        let block = &text[offset..end];
+        spans.extend(id_label().captures_iter(block).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Nummer)));
+        offset = end;
+    }
+    // Namensregeln zeilenweise: Sie arbeiten ohnehin nur innerhalb einer Zeile, und die Zeilenlänge
+    // bleibt begrenzt (bei sehr langen Zeilen wird die Regex-Engine mit Unicode-Klassen sehr langsam).
+    let mut offset = 0;
+    for line in text.split('\n') {
+        if line.len() <= 4000 {
+            for p in name_rules() {
+                spans.extend(p.captures_iter(line).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Person)));
+            }
+        }
+        offset += line.len() + 1;
+    }
     for term in extra {
         if let Some(p) = exact_pattern(term) {
             spans.extend(p.find_iter(text).flatten().map(|m| (m.start(), m.end(), Kind::Begriff)));
@@ -152,7 +232,9 @@ pub fn find_hits(
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for (lo, hi, kind) in spans {
-        let covered: Vec<_> = index.positions.iter().filter(|(s, e, _, _)| *s < hi && *e > lo).collect();
+        // Positionen sind nach Start sortiert: erst per Binärsuche zum ersten möglichen Segment springen.
+        let first = index.positions.partition_point(|p| p.1 <= lo);
+        let covered: Vec<_> = index.positions[first..].iter().take_while(|(s, _, _, _)| *s < hi).collect();
         let matched = text[lo..hi].split_whitespace().collect::<Vec<_>>().join(" ");
         let key = normalize(&matched);
         let mut row_ids: Vec<usize> = covered.iter().map(|c| c.3).collect();
@@ -233,6 +315,51 @@ mod tests {
         assert!(chunks.len() > 2);
         assert!(chunks.iter().all(|c| c.chars().count() <= 1650));
         assert!(chunks.last().unwrap().ends_with("wort "));
+    }
+
+    #[test]
+    fn german_addresses_and_postcodes() {
+        assert_eq!(masked(&["Königsberger", "Straße", "112a"], &[]).len(), 1);
+        assert_eq!(masked(&["Karl-Liebknecht-Straße", "3"], &[]).len(), 1);
+        assert_eq!(masked(&["Am", "Mühlenweg", "42"], &[]).len(), 1);
+        assert_eq!(masked(&["Wohnort:", "10115", "Berlin"], &[]).len(), 1);
+        assert!(masked(&["20000", "Stück", "bestellt"], &[]).is_empty());
+        assert!(masked(&["Summe", "12345", "Euro"], &[]).is_empty());
+    }
+
+    #[test]
+    fn names_after_labels_and_salutations() {
+        assert_eq!(masked(&["Patient:", "Hans-Peter", "Größmann", "(geb."], &[]).len(), 1);
+        assert_eq!(masked(&["Sehr", "geehrte", "Frau", "Dr.", "Köhler,"], &[]).len(), 1);
+        assert!(masked(&["Herr", "der", "Ringe"], &[]).is_empty());
+        assert!(masked(&["der", "Kunde", "kam", "später"], &[]).is_empty());
+    }
+
+    #[test]
+    fn more_id_labels_and_values() {
+        assert_eq!(masked(&["Personalausweisnummer:", "L44Z86L7"], &[]).len(), 1);
+        assert_eq!(masked(&["Versicherungsnummer:", "60", "462299", "B", "504"], &[]).len(), 1);
+        assert_eq!(masked(&["Ihr", "Zeichen:", "VG", "85/19-7272"], &[]).len(), 1);
+        assert_eq!(masked(&["Karte", "4111 1111 1111 1111"], &[]).len(), 1);
+        assert_eq!(masked(&["geboren", "am", "12.", "März", "1984"], &[]).len(), 1);
+    }
+
+    #[test]
+    fn huge_text_stays_fast() {
+        // 60 000 Wörter in 5 000 Zeilen, mit Straßen, Nummern und Großbuchstaben.
+        let lines: Vec<Vec<Segment>> = (0..5_000)
+            .map(|r| {
+                (0..12)
+                    .map(|i| {
+                        let w = if i % 7 == 0 { "1234567" } else if i % 5 == 0 { "ID" } else { "Müller-Straße" };
+                        Segment { text: w.into(), rect: Rect { left: i as f32, top: r as f32, right: i as f32 + 0.5, bottom: r as f32 + 1.0 } }
+                    })
+                    .collect()
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let _ = find_hits(&lines, &mut |_| Ok(vec![]), &[], &Cancel::default()).unwrap();
+        assert!(start.elapsed().as_secs() < 30, "Regeln zu langsam: {:?}", start.elapsed());
     }
 
     #[test]

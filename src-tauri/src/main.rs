@@ -148,6 +148,18 @@ fn open_path(path: String) -> Result<(), String> {
     std::process::Command::new(program).arg(&p).spawn().map(|_| ()).map_err(|e| format!("Öffnen fehlgeschlagen: {e}"))
 }
 
+/// Ob das Modell geladen werden muss und ob dafür noch die Zustimmung zu den Gemma-Bedingungen fehlt.
+#[tauri::command]
+fn model_status() -> serde_json::Value {
+    let dir = runtime::model_directory();
+    json!({"present": runtime::model_present(&dir), "needs_terms": runtime::require_terms(&dir).is_err(), "terms_url": runtime::TERMS_URL})
+}
+
+#[tauri::command]
+fn accept_model_terms() -> Result<(), String> {
+    runtime::accept_terms(&runtime::model_directory()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn cancel_job(state: State<Shared>) {
     state.cancel.cancel();
@@ -162,6 +174,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
     status("Texterkennung wird geladen …".into());
     let ocr = ocr(app, shared)?;
     let pdfium = pdfium(app)?;
+    runtime::require_terms(&runtime::model_directory())?;
     let model = runtime::ensure_model(&runtime::model_directory(), runtime::MODEL_URL, runtime::MODEL_SIZE, runtime::MODEL_SHA256, &cancel, &mut |p| {
         status(format!("Sprachmodell wird einmalig heruntergeladen · {p} %"))
     })?;
@@ -301,7 +314,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, cancel_job, start_job,
+            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job,
             get_review, preview_page, search_marks, export_file
         ])
         .run(tauri::generate_context!())
