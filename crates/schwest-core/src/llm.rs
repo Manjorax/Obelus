@@ -14,7 +14,34 @@ Register- und Vorgangsnummern, Aktenzeichen sowie ID-Werte. Berücksichtige Ziff
 und Buchstaben-Ziffern-Codes neben oder unter diesen Bezeichnungen. \
 Kopiere jede Fundstelle exakt und wörtlich, ohne \
 zusätzliche Wörter oder Bezeichnungen. Antworte nur im vorgegebenen JSON-Format. \
+Keine Fundstellen sind Geldbeträge, Paragraphen und Gesetze (§), Fristen und Zeiträume \
+(12 Monate, 3. Werktag), Uhrzeiten, Messwerte mit Einheit (120/80 mmHg, 36,8 °C), Mengen, Artikel- und \
+Versionsnummern, BIC/SWIFT-Codes sowie Namen von Firmen und Behörden. \
 Verwende ein leeres Array, wenn keine dieser Angaben vorkommt.";
+
+const UNITS: &[&str] = &[
+    "monat", "monate", "monaten", "tag", "tage", "tagen", "woche", "wochen", "jahr", "jahre", "jahren", "stück", "stk", "werktag", "werktage",
+    "werktagen", "mmhg", "min", "c", "kg", "g", "mg", "ml", "cm", "mm", "m", "uhr", "eur", "euro", "prozent", "puls", "bic", "swift", "blutdruck", "temperatur", "gewicht",
+];
+
+/// Verwirft Funde des Modells, die erkennbar keine personenbezogene Angabe sind: Paragraphen,
+/// Zahlen mit bloßer Einheit (Fristen, Messwerte, Mengen) und BIC-Codes.
+pub fn plausible(f: &Finding) -> bool {
+    let t = f.text.trim();
+    // Paragraphen, Geldbeträge und bloße Jahreszahlen sind keine personenbezogenen Angaben.
+    if t.contains('§') || t.contains('€') || (t.len() == 4 && t.bytes().all(|b| b.is_ascii_digit())) {
+        return false;
+    }
+    let words: Vec<String> = t.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    if t.chars().any(|c| c.is_ascii_digit()) && !words.is_empty() && words.iter().all(|w| UNITS.contains(&w.as_str())) {
+        return false;
+    }
+    let t = t.trim_start_matches("BIC").trim_start_matches(':').trim();
+    let bic = (t.len() == 8 || t.len() == 11)
+        && t.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        && t.bytes().take(6).all(|b| b.is_ascii_uppercase());
+    !bic
+}
 
 /// Wörtliche Fundstelle mit Art.
 #[derive(Clone, Debug, PartialEq)]
@@ -236,7 +263,7 @@ impl OpenAiEndpoint {
 
 impl Detector for OpenAiEndpoint {
     fn detect(&self, text: &str) -> Result<Vec<Finding>> {
-        self.detect_split(text, 0)
+        Ok(self.detect_split(text, 0)?.into_iter().filter(plausible).collect())
     }
 }
 
@@ -252,6 +279,17 @@ mod tests {
         assert_eq!(OpenAiEndpoint::new("http://127.0.0.1:1234/v1/", "m", "", false).unwrap().origin(), "http://127.0.0.1:1234/v1/chat/completions");
         assert_eq!(OpenAiEndpoint::new("http://h:1", "m", "", false).unwrap().origin(), "http://h:1/v1/chat/completions");
         assert_eq!(OpenAiEndpoint::new("http://h/chat/completions", "m", "", false).unwrap().origin(), "http://h/chat/completions");
+    }
+
+    #[test]
+    fn implausible_findings_are_dropped() {
+        let f = |t: &str| Finding { text: t.into(), kind: Kind::Sonstiges };
+        for t in ["12 Monate", "3. Werktag", "§§ 44 ff. SGB X", "120/80 mmHg", "36,8 °C", "72/min", "Puls 72/min", "BIC: GENODEF1ABC", "4.261,90 €", "31,85 € pro Monat", "2023", "GENODEF1ABC", "COBADEFFXXX"] {
+            assert!(!plausible(&f(t)), "{t}");
+        }
+        for t in ["0341 1234567", "Anna Müller", "DE89 3704 0044 0532 0130 00", "K-678-31293", "12.03.1984", "Art-12 Tage"] {
+            assert!(plausible(&f(t)), "{t}");
+        }
     }
 
     #[test]

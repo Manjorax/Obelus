@@ -73,6 +73,9 @@ fn id_label() -> &'static Regex {
     })
 }
 
+/// Beginn einer Anschriftzeile (Straße mit Hausnummer oder Postfach), für Namen in der Zeile darüber.
+const STREET_START: &str = r"(?:(?:\p{Lu}[\p{L}.'-]*[ \t]+){0,2}(?:\p{Lu}[\p{L}-]*(?:stra(?:ß|ss)e|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|stieg|pfad|hof|markt)|Stra(?:ß|ss)e|Str\.)|(?:Am|An der|An den|Auf dem|Auf der|Im|In der|Zum|Zur|Über den|Unter den)[ \t]+\p{Lu}[\p{L}-]+)[ \t]+\d";
+
 const NAME_TOKEN: &str = r"[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’-]+";
 
 /// Personennamen nach Beschriftungen ("Name:", "Patient:") und nach Anreden ("Frau Dr. Müller").
@@ -80,21 +83,34 @@ fn name_rules() -> &'static [Regex] {
     static CELL: OnceLock<Vec<Regex>> = OnceLock::new();
     CELL.get_or_init(|| {
         let title = r"(?:(?:Dr|Prof|Dipl|Ing|med|jur|rer|nat)\.[ \t]*)*";
-        let name = format!(r"{NAME_TOKEN}(?:[ \t]+(?:(?:von|van|de|der|den|zu|zur|du|di|el|al|bin|ibn)[ \t]+)?{NAME_TOKEN}){{0,3}}");
+        let name = format!(r"{NAME_TOKEN}(?:[ \t]+(?:(?:von|van|de|der|den|zu|zur|du|di|el|al|bin|ibn)[ \t]+)*{NAME_TOKEN}){{0,3}}");
         vec![
             re(&format!(
                 concat!(
                     r"(?i:(?<![\w-])(?:vor|nach|familien|zu)?name|patient(?:in)?|antragsteller(?:/in|in)?|mieter(?:/in|in)?|vermieter(?:/in|in)?|",
-                    r"kunde|kundin|empfänger(?:/in|in)?|absender(?:/in|in)?|ansprechpartner(?:/in|in)?|kontaktperson|versicherungsnehmer(?:/in|in)?|",
+                    r"kunde|kundin|(?:rechnungs|liefer)?empfänger(?:/in|in)?|absender(?:/in|in)?|ansprechpartner(?:/in|in)?|kontaktperson|versicherungsnehmer(?:/in|in)?|",
                     r"vertreten[ ]durch|geschäftsführer(?:/in|in)?|inhaber(?:/in|in)?|arbeitnehmer(?:/in|in)?|ehepartner(?:/in|in)?|unterzeichner(?:/in|in)?)",
-                    r"(?![\w-])[ \t]*:[ \t]*(?P<value>(?-i:(?:(?:Herrn?|Frau)[ \t]+)?{title}{name}))"
+                    r"(?![\w-])[ \t]*:[ \t]*(?:\n[ \t]*)?(?P<value>(?-i:(?:(?:Herrn?|Frau)[ \t]+)?{title}{name}))"
                 ),
                 title = title,
                 name = name
             )),
             re(&format!(r"(?-i:(?<![\w-])(?:Herrn?|Frau)[ \t]+(?P<value>{title}{name}))", title = title, name = name)),
+            // Rolle in Klammern hinter dem Namen: "Käthe Köhler (Mieter)".
+            re(&format!(
+                r"(?-i:(?<![\w-])(?P<value>{name})[ \t]*\((?i:mieter|vermieter|käufer|verkäufer|patient|kunde|auftraggeber|auftragnehmer|antragsteller|versicherungsnehmer|arbeitnehmer|arbeitgeber)(?:/?in)?\))",
+                name = name
+            )),
+            // Eigene Zeile nur mit einem Namen, darunter folgt die Anschrift (Briefkopf, Empfängerfeld).
+            re(&format!(r"(?-i:^[ \t]*(?P<value>{name})[ \t]*\n[ \t]*{street})", name = name, street = STREET_START)),
         ]
     })
+}
+
+/// Zeile, die nur aus zwei bis vier Namenswörtern besteht.
+fn own_line_name() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| re(&format!(r"(?-i:^[ \t]*{NAME_TOKEN}(?:[ \t]+(?:(?:von|van|de|der|den|zu|zur)[ \t]+)*{NAME_TOKEN}){{1,3}}[ \t]*$)")))
 }
 
 /// Text mit Byte-Offsets je Segment, damit Treffer Seitenbereichen zugeordnet werden können.
@@ -294,11 +310,24 @@ pub fn find_hits(
     }
     // Namensregeln zeilenweise: Sie arbeiten ohnehin nur innerhalb einer Zeile, und die Zeilenlänge
     // bleibt begrenzt (bei sehr langen Zeilen wird die Regex-Engine mit Unicode-Klassen sehr langsam).
+    // Jeweils eine Zeile samt der folgenden (Name über der Anschrift, Wert nach "Name:" in der nächsten Zeile).
     let mut offset = 0;
-    for line in text.split('\n') {
+    let mut rows = text.split('\n').peekable();
+    while let Some(line) = rows.next() {
         if line.len() <= 4000 {
-            for p in name_rules() {
-                spans.extend(p.captures_iter(line).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Person)));
+            // Nur Beschriftung am Zeilenende und kurze Namenszeilen brauchen die Folgezeile.
+            let next = rows.peek().copied().filter(|n| n.len() <= 4000);
+            let pair = |join: bool| match next {
+                Some(n) if join => format!("{line}\n{n}"),
+                _ => line.to_string(),
+            };
+            for (i, p) in name_rules().iter().enumerate() {
+                let join = match i {
+                    0 => line.trim_end().ends_with(':'),
+                    3 => line.len() <= 80 && !line.contains(|c: char| c.is_ascii_digit()),
+                    _ => false,
+                };
+                spans.extend(p.captures_iter(&pair(join)).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Person)));
             }
         }
         offset += line.len() + 1;
@@ -335,7 +364,21 @@ pub fn find_hits(
                 if hits.is_empty() {
                     missed.insert(term);
                 }
-                spans.extend(hits.iter().map(|m| (m.start(), m.end(), finding.kind)));
+                for m in &hits {
+                    let (mut lo, mut hi) = (m.start(), m.end());
+                    // Das Modell liefert oft nur den Vornamen: steht der Fund allein in einer Zeile mit
+                    // weiteren Namenswörtern ("Zilly Zahnfee"), gilt die ganze Zeile als Name.
+                    if finding.kind == Kind::Person {
+                        let line_lo = text[..lo].rfind('\n').map_or(0, |i| i + 1);
+                        let line_hi = text[hi..].find('\n').map_or(text.len(), |i| hi + i);
+                        let line = &text[line_lo..line_hi];
+                        if line.len() <= 80 && own_line_name().is_match(line).unwrap_or(false) {
+                            lo = line_lo + (line.len() - line.trim_start().len());
+                            hi = line_hi - (line.len() - line.trim_end().len());
+                        }
+                    }
+                    spans.push((lo, hi, finding.kind));
+                }
             }
         }
     }
@@ -443,6 +486,45 @@ mod tests {
         assert_eq!(masked(&["Sehr", "geehrte", "Frau", "Dr.", "Köhler,"], &[]).len(), 1);
         assert!(masked(&["Herr", "der", "Ringe"], &[]).is_empty());
         assert!(masked(&["der", "Kunde", "kam", "später"], &[]).is_empty());
+    }
+
+    #[test]
+    fn names_in_address_blocks_roles_and_next_line() {
+        let rows = |texts: &[&[&str]]| -> Vec<Hit> {
+            let lines: Lines = texts
+                .iter()
+                .enumerate()
+                .map(|(r, w)| {
+                    let mut l = line(w);
+                    l.iter_mut().for_each(|s| {
+                        s.rect.top += r as f32 * 20.0;
+                        s.rect.bottom += r as f32 * 20.0;
+                    });
+                    l
+                })
+                .collect();
+            find_hits(&lines, &mut |_| Ok(vec![]), &[], &Cancel::default()).unwrap().hits
+        };
+        // Name über der Anschrift.
+        let hits = rows(&[&["Hülya", "Schmidt"], &["Gartenstieg", "119"], &["04109", "Leipzig"]]);
+        assert!(hits.iter().any(|h| h.kind == Kind::Person && h.text == "Hülya Schmidt"));
+        let hits = rows(&[&["Fatma", "von", "der", "Heide"], &["Königsberger", "Straße", "35"]]);
+        assert!(hits.iter().any(|h| h.kind == Kind::Person && h.text == "Fatma von der Heide"), "{:?}", hits.iter().map(|h| (h.text.clone(), h.kind)).collect::<Vec<_>>());
+        // Ohne Anschrift darunter bleibt eine Überschrift unberührt.
+        assert!(!rows(&[&["Stadtwerke", "Beispielstadt"], &["Rechnung", "2022"]]).iter().any(|h| h.kind == Kind::Person));
+        // Rolle in Klammern und Wert in der Zeile nach der Beschriftung.
+        assert!(found(&["und", "Käthe", "Köhler", "(Mieter),"], &[]).iter().any(|h| h.text == "Käthe Köhler"));
+        let hits = rows(&[&["Rechnungsempfänger:"], &["Sören", "Lehmann"]]);
+        assert!(hits.iter().any(|h| h.kind == Kind::Person && h.text == "Sören Lehmann"));
+    }
+
+    #[test]
+    fn model_first_name_grows_to_the_whole_name_line() {
+        let lines: Lines = vec![line(&["Zilly", "Zahnfee"]), line(&["Kerstin", "15.03.12", "J"])];
+        let mut ask = |_: &str| Ok(vec![Finding { text: "Zilly".into(), kind: Kind::Person }, Finding { text: "Kerstin".into(), kind: Kind::Person }]);
+        let hits = find_hits(&lines, &mut ask, &[], &Cancel::default()).unwrap().hits;
+        assert!(hits.iter().any(|h| h.text == "Zilly Zahnfee"));
+        assert!(hits.iter().any(|h| h.text == "Kerstin") && !hits.iter().any(|h| h.text.starts_with("Kerstin 15")));
     }
 
     #[test]
