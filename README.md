@@ -42,4 +42,8 @@ python -m PyInstaller --noconfirm --clean Schwest.spec
 Der Workflow **Windows EXE** baut die Datei, prüft sie auf Windows und veröffentlicht sie als Download und im Repo. Der reguläre Smoke-Test prüft die eingebettete Laufzeit und den PDF-Export ohne echten Modell-Download. Mit der Option `verify_gemma` prüft der Workflow zusätzlich den ersten Modell-Download und eine echte Anfrage an die gepackte EXE.
 
 
-Die Quelltexte stehen unter der GNU AGPL v3. PyMuPDF und die übrigen Abhängigkeiten unterliegen ihren jeweiligen Lizenzen.
+## Lizenz
+
+Schwest darf kostenlos genutzt, verändert und kostenlos weitergegeben werden, auch im beruflichen Einsatz. Der Verkauf der App und veränderter Fassungen ist untersagt. Der genaue Lizenztext steht in [LICENSE](LICENSE). Bibliotheken und Modelle behalten ihre [eigenen Lizenzbedingungen](THIRD_PARTY.md).
+
+Bereits unter GNU AGPL v3 veröffentlichte Fassungen bis einschließlich des früheren Quellstands `5ff3f43` behalten die Rechte aus ihrer [damaligen Lizenz](licenses/legacy-AGPL-3.0.txt). Der neue Download enthält PDFium anstelle der früheren AGPL-PDF-Bibliothek.
