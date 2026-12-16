@@ -315,12 +315,19 @@ pub fn find_hits(
     let mut rows = text.split('\n').peekable();
     while let Some(line) = rows.next() {
         if line.len() <= 4000 {
-            let pair = match rows.peek() {
-                Some(next) if next.len() <= 4000 => format!("{line}\n{next}"),
+            // Nur Beschriftung am Zeilenende und kurze Namenszeilen brauchen die Folgezeile.
+            let next = rows.peek().copied().filter(|n| n.len() <= 4000);
+            let pair = |join: bool| match next {
+                Some(n) if join => format!("{line}\n{n}"),
                 _ => line.to_string(),
             };
-            for p in name_rules() {
-                spans.extend(p.captures_iter(&pair).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Person)));
+            for (i, p) in name_rules().iter().enumerate() {
+                let join = match i {
+                    0 => line.trim_end().ends_with(':'),
+                    3 => line.len() <= 80 && !line.contains(|c: char| c.is_ascii_digit()),
+                    _ => false,
+                };
+                spans.extend(p.captures_iter(&pair(join)).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Person)));
             }
         }
         offset += line.len() + 1;
