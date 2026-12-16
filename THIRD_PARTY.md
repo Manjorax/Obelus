@@ -18,5 +18,28 @@ Windows-Datei enthält die mitgelieferten Lizenztexte im Verzeichnis
   mit ihren jeweiligen Lizenzen. Die Oberfläche nutzt die Schrift
   [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next)
   unter der SIL Open Font License (`ui/fonts/OFL.txt`).
+- Rust-Bibliotheken mit abweichenden Bedingungen (Stand `cargo license`):
+  MPL-2.0 für `cssparser`, `selectors`, `dtoa-short`, `option-ext` (dateibezogenes
+  Copyleft; Schwest verändert sie nicht, der Quelltext ist bei crates.io
+  verfügbar), CDLA-Permissive-2.0 für `webpki-roots`, BSD-3-Clause für
+  `brotli`, `subtle` und weitere. Wo eine Doppellizenz mit LGPL-2.1 angeboten
+  wird (`r-efi`), wählt Schwest MIT oder Apache-2.0. Lizenztexte und
+  Urhebervermerke liefert das Quellpaket jeder Bibliothek; die genaue Liste
+  steht in `Cargo.lock`.
+- Die OCR-Modelle von ocrs wurden laut Projekt auf offenen Datensätzen
+  trainiert, darunter HierText (CC BY-SA 4.0). Eine eigene Lizenzdatei für die
+  Modelle nennt das Projekt nicht (Stand der Prüfung).
 - Das separat von Hugging Face heruntergeladene Gemma-Modell unterliegt
   den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
+  Schwest liefert die Modelldatei nicht selbst aus. Sie wird beim ersten Start
+  direkt von Hugging Face geladen (Quantisierung von bartowski, fester Stand
+  per SHA-256 geprüft).
+
+## Hinweis zu Gemma
+
+Gemma is provided under and subject to the Gemma Terms of Use found at
+https://ai.google.dev/gemma/terms. Die Richtlinie zur unzulässigen Nutzung
+steht unter https://ai.google.dev/gemma/prohibited_use_policy. Wer Schwest
+zusammen mit dem Modell weitergibt (zum Beispiel auf einem USB-Stick), muss
+dem Empfänger die Gemma-Nutzungsbedingungen mitgeben und die dortigen
+Nutzungsbeschränkungen weiterreichen.
