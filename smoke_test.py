@@ -1,4 +1,5 @@
 """End-to-end export smoke test using synthetic data and a model stand-in."""
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -7,6 +8,7 @@ from unittest.mock import patch
 import pymupdf as pdf
 
 from ollama_setup import prepare
+from openai_backend import OpenAIEndpoint
 from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
 
 
@@ -19,6 +21,23 @@ def run():
         assert not install.called
         assert pull_model.call_args.args[0] == MODELS[0]
         ollama.return_value.check.assert_called_once()
+
+    # Exercise Chat Completions, including a full base URL, authentication and JSON parsing.
+    backend = OpenAIEndpoint("https://example.test/gateway/v1/", "local-model", "test-token")
+    with patch("openai_backend.http.client.HTTPSConnection") as connect:
+        connection = connect.return_value
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.read.return_value = json.dumps({
+            "choices": [{"message": {"content": '{"stellen":["Ada Beispiel"]}'}, "finish_reason": "stop"}],
+        }).encode()
+        assert backend.detect("Testperson Ada Beispiel") == ["Ada Beispiel"]
+        method, path, body, headers = connection.request.call_args.args
+        assert (method, path) == ("POST", "/gateway/v1/chat/completions")
+        assert headers["Authorization"] == "Bearer test-token"
+        assert json.loads(body)["model"] == "local-model"
+        assert "Ada Beispiel" in json.loads(body)["messages"][1]["content"]
+        connection.close.assert_called_once()
 
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / "probe.pdf"
