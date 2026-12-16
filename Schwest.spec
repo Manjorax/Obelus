@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+from importlib.metadata import distributions
 from pathlib import Path, PureWindowsPath
 
 from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
@@ -9,10 +10,22 @@ runtime = Path("build/llama_runtime")
 if not (runtime / "llama-server.exe").is_file():
     raise SystemExit("Run python fetch_llama_runtime.py before building Schwest.")
 
+notices = [("LICENSE", "licenses/Schwest"), ("THIRD_PARTY.md", "licenses")]
+for distribution in distributions():
+    for item in distribution.files or ():
+        parts = item.parts
+        if not parts or not parts[0].endswith(".dist-info"):
+            continue
+        if len(parts) < 2 or not parts[1].lower().startswith(("license", "copying", "notice", "authors")):
+            continue
+        source = distribution.locate_file(item)
+        if source.is_file():
+            notices.append((str(source), str(Path("licenses/python", parts[0], *parts[1:-1]))))
+
 analysis = Analysis(
     ["schwest.py"],
     binaries=ocr_binaries + collect_dynamic_libs("onnxruntime"),
-    datas=ocr_data + [(str(runtime), "llama_runtime")],
+    datas=ocr_data + [(str(runtime), "llama_runtime")] + notices,
     hiddenimports=ocr_imports,
     excludes=["sympy", "mpmath"],
 )

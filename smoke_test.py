@@ -1,4 +1,5 @@
 """End-to-end export smoke test using synthetic data and a model stand-in."""
+from contextlib import closing
 import hashlib
 from io import BytesIO
 import json
@@ -8,11 +9,15 @@ import sys
 import tempfile
 from unittest.mock import patch
 
-import pymupdf as pdf
+import pypdfium2 as pdfium
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen.canvas import Canvas
 
 from bundled_gemma import ensure_model, local_gemma, runtime_executable
 from ollama_setup import prepare
 from openai_backend import OpenAIEndpoint
+from pdf_pages import render_page
 from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
 
 
@@ -34,19 +39,19 @@ def run():
 
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / "identifiers.pdf"
-        with pdf.open() as original:
-            page = original.new_page(width=400, height=260)
-            page.insert_text((32, 58), "ID-Nr. AB-55019", fontsize=18)
-            page.insert_text((32, 105), "Registrierungsnummer:", fontsize=18)
-            page.insert_text((32, 128), "HRB 120889", fontsize=18)
-            page.insert_text((32, 175), "Reg.-Nr. DE-38452", fontsize=18)
-            original.save(source)
+        original = Canvas(str(source), pagesize=(400, 260))
+        original.setFont("Helvetica", 18)
+        original.drawString(32, 260 - 58, "ID-Nr. AB-55019")
+        original.drawString(32, 260 - 105, "Registrierungsnummer:")
+        original.drawString(32, 260 - 128, "HRB 120889")
+        original.drawString(32, 260 - 175, "Reg.-Nr. DE-38452")
+        original.save()
         target, boxes, *_ = redact(source, work, lambda text: [], lambda image: ([], None))
         assert boxes >= 4, boxes
-        with pdf.open(target) as output:
-            visual = output[0].get_pixmap()
+        with pdfium.PdfDocument(target) as output, closing(output[0]) as page:
+            visual = render_page(page, 1)
             for point in [(111, 51), (55, 121), (144, 168)]:
-                assert max(visual.pixel(*point)) < 30, (point, visual.pixel(*point))
+                assert max(visual.getpixel(point)) < 30, (point, visual.getpixel(point))
 
     assert Ollama("qwen3").model == "qwen3:latest"
     assert Ollama("hf.co/example/model:Q4_K_M").model == "hf.co/example/model:Q4_K_M"
@@ -97,18 +102,28 @@ def run():
 
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / "probe.pdf"
-        with pdf.open() as doc:
-            page = doc.new_page(width=400, height=230)
-            page.insert_text((32, 90), "Testperson Ada Beispiel", fontsize=18)
-            page.insert_text((32, 125), "ada@example.org", fontsize=18)
-            page.insert_text((32, 165), "Freigabe", fontsize=17)
-            raster = page.get_pixmap(matrix=pdf.Matrix(3, 3))
-            scan = doc.new_page(width=400, height=230)
-            scan.insert_image(scan.rect, pixmap=raster)
-            scan.set_rotation(90)
-            doc.embfile_add("secret.txt", b"hidden original")
-            doc.set_metadata({"author": "private source"})
-            doc.save(source)
+        base = BytesIO()
+        fixture = Canvas(base, pagesize=(400, 230))
+        fixture.setFont("Helvetica", 18)
+        fixture.drawString(32, 140, "Testperson Ada Beispiel")
+        fixture.drawString(32, 105, "ada@example.org")
+        fixture.setFont("Helvetica", 17)
+        fixture.drawString(32, 65, "Freigabe")
+        fixture.save()
+        with pdfium.PdfDocument(base.getvalue()) as rendered, closing(rendered[0]) as page:
+            raster = render_page(page, 3)
+        scan_source = Path(work) / "nur-bild.pdf"
+        scan = Canvas(str(scan_source), pagesize=(400, 230))
+        scan.drawImage(ImageReader(raster), 0, 0, width=400, height=230)
+        scan.save()
+        assert not PdfReader(scan_source).pages[0].extract_text()
+
+        mixed = PdfWriter()
+        mixed.add_page(PdfReader(base).pages[0])
+        mixed.add_page(PdfReader(scan_source).pages[0].rotate(90))
+        mixed.add_attachment("secret.txt", b"hidden original")
+        mixed.add_metadata({"/Author": "private source"})
+        mixed.write(source)
 
         ocr = make_ocr()
         calls = []
@@ -121,23 +136,17 @@ def run():
         assert any("Ada Beispiel" in call for call in calls), calls
         assert len(calls) >= 2, calls
         assert boxes >= 4 and missed == 0 and unread == 0, (boxes, missed, unread, calls)
-        with pdf.open(target) as output:
-            assert len(output) == 2 and output[1].rect.height > output[1].rect.width
-            assert output.embfile_count() == 0
-            assert not output.metadata.get("author")
-            assert all(not page.get_text() and len(page.get_images()) == 1 for page in output)
-            pixels = output[0].get_pixmap()
-            assert max(pixels.pixel(145, 83)) < 30, pixels.pixel(145, 83)
-            assert max(pixels.pixel(60, 120)) < 30, pixels.pixel(60, 120)
-            assert min(pixels.pixel(15, 100)) > 240
+        output = PdfReader(target)
+        assert len(output.pages) == 2 and output.pages[1].mediabox.height > output.pages[1].mediabox.width
+        assert not output.attachments and not output.metadata
+        assert all(not page.extract_text() and len(page.images) == 1 for page in output.pages)
+        with pdfium.PdfDocument(target) as rendered, closing(rendered[0]) as page:
+            pixels = render_page(page, 1)
+            assert max(pixels.getpixel((145, 83))) < 30, pixels.getpixel((145, 83))
+            assert max(pixels.getpixel((60, 120))) < 30, pixels.getpixel((60, 120))
+            assert min(pixels.getpixel((15, 100))) > 240
 
         # Test a scanner-style PDF with no source text layer.
-        scan_source = Path(work) / "nur-bild.pdf"
-        with pdf.open() as image_only:
-            page = image_only.new_page(width=400, height=230)
-            page.insert_image(page.rect, pixmap=raster)
-            assert not page.get_text()
-            image_only.save(scan_source)
         calls.clear()
         stages = []
         searchable, count, missed, unread = redact(
@@ -147,13 +156,12 @@ def run():
         assert any("Ada Beispiel" in call for call in calls), calls
         assert count >= 2 and not missed and not unread, (count, missed, unread)
         assert stages == [(1, 1)]
-        with pdf.open(searchable) as output:
-            page = output[0]
-            text = page.get_text()
-            assert "Freigabe" in text, text
-            assert "Ada" not in text and "Beispiel" not in text and "example.org" not in text, text
-            assert page.search_for("Freigabe")
-            assert max(page.get_pixmap().pixel(145, 83)) < 30
+        with pdfium.PdfDocument(searchable) as output, closing(output[0]) as page:
+            with closing(page.get_textpage()) as layer:
+                text = layer.get_text_range()
+                assert "Freigabe" in text, text
+                assert "Ada" not in text and "Beispiel" not in text and "example.org" not in text, text
+            assert max(render_page(page, 1).getpixel((145, 83))) < 30
 
         before = set(Path(work).iterdir())
         try:
