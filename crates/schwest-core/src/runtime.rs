@@ -23,6 +23,35 @@ pub fn model_directory() -> PathBuf {
     base.join("Schwest").join("Modelle")
 }
 
+const TERMS_MARKER: &str = "gemma-bedingungen-akzeptiert.txt";
+pub const TERMS_URL: &str = "https://ai.google.dev/gemma/terms";
+
+/// Liegt das Modell schon vollständig vor?
+pub fn model_present(dir: &Path) -> bool {
+    dir.join(MODEL_FILE).metadata().map(|m| m.len() == MODEL_SIZE).unwrap_or(false)
+}
+
+/// Hat die Person den Gemma-Nutzungsbedingungen zugestimmt?
+pub fn terms_accepted(dir: &Path) -> bool {
+    dir.join(TERMS_MARKER).is_file()
+}
+
+/// Merkt die Zustimmung zu den Gemma-Nutzungsbedingungen (einmalig, lokal).
+pub fn accept_terms(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(TERMS_MARKER), format!("Zustimmung zu {TERMS_URL} und zur Richtlinie zur unzulässigen Nutzung.\n"))?;
+    Ok(())
+}
+
+/// Stellt sicher, dass vor dem Download des Modells zugestimmt wurde. Ein vorhandenes Modell braucht keine neue Zustimmung.
+pub fn require_terms(dir: &Path) -> Result<()> {
+    if model_present(dir) || terms_accepted(dir) {
+        Ok(())
+    } else {
+        Err(Error::msg("Vor dem Herunterladen des Sprachmodells müssen die Gemma-Nutzungsbedingungen akzeptiert werden."))
+    }
+}
+
 /// Lädt das Modell einmalig herunter und prüft Größe und SHA-256.
 pub fn ensure_model(dir: &Path, url: &str, size: u64, sha256: &str, cancel: &Cancel, progress: &mut dyn FnMut(u8)) -> Result<PathBuf> {
     cancel.check()?;
@@ -156,6 +185,19 @@ mod tests {
 
     fn hex(data: &[u8]) -> String {
         Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn download_needs_consent_unless_model_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!terms_accepted(dir.path()));
+        assert!(require_terms(dir.path()).is_err());
+        accept_terms(dir.path()).unwrap();
+        assert!(terms_accepted(dir.path()) && require_terms(dir.path()).is_ok());
+        let other = tempfile::tempdir().unwrap();
+        let f = std::fs::File::create(other.path().join(MODEL_FILE)).unwrap();
+        f.set_len(MODEL_SIZE).unwrap();
+        assert!(model_present(other.path()) && require_terms(other.path()).is_ok());
     }
 
     #[test]

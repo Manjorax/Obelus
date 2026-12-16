@@ -111,8 +111,24 @@ function setRunning(value) {
   render();
 }
 
+/** Fragt vor dem ersten Modell-Download nach der Zustimmung zu den Gemma-Bedingungen. */
+async function termsAccepted() {
+  const status = await call("model_status");
+  if (!status.needs_terms) return true;
+  const dialog = $("terms");
+  const answer = await new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true });
+    dialog.returnValue = "no";
+    dialog.showModal();
+  });
+  if (answer !== "yes") return false;
+  await call("accept_model_terms");
+  return true;
+}
+
 async function start() {
   readForm();
+  if (!(await termsAccepted())) { say("Ohne Zustimmung zu den Gemma-Bedingungen kann Schwest das Sprachmodell nicht laden."); return; }
   const todo = [...files].filter(([, f]) => f.state !== "done" && f.state !== "review").map(([p]) => p);
   if (!todo.length) { say("Alle Dateien sind schon geschwärzt."); return; }
   for (const p of todo) Object.assign(files.get(p), { state: "wait", detail: "Wartet auf die Bearbeitung", progress: 0 });

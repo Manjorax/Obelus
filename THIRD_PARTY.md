@@ -2,8 +2,9 @@
 
 Die Schwest-Lizenz gilt für die App und ihren eigenen Code. Drittanbieter-
 Komponenten unterliegen weiterhin ihren jeweiligen Lizenzbedingungen. Die
-Windows-Datei enthält die mitgelieferten Lizenztexte im Verzeichnis
-`licenses` des Programmpakets.
+Windows-Installer enthält die mitgelieferten Lizenztexte im Verzeichnis
+`licenses` des Programmpakets, darunter `RUST-CRATES.txt` mit den Lizenztexten aller
+Rust-Bibliotheken (erzeugt von `scripts/gen_crate_licenses.py` beim Bauen).
 
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) unter der MIT-Lizenz.
   Das Windows-Paket enthält auch LLVM OpenMP. Dessen Lizenztext liegt neben
@@ -31,8 +32,8 @@ Windows-Datei enthält die mitgelieferten Lizenztexte im Verzeichnis
   Modelle nennt das Projekt nicht (Stand der Prüfung).
 - Das separat von Hugging Face heruntergeladene Gemma-Modell unterliegt
   den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
-  Schwest liefert die Modelldatei nicht selbst aus. Sie wird beim ersten Start
-  direkt von Hugging Face geladen (Quantisierung von bartowski, fester Stand
+  Schwest liefert die Modelldatei nicht selbst aus. Sie wird nach ausdrücklicher Zustimmung zu den
+  Gemma-Bedingungen beim ersten Start direkt von Hugging Face geladen (Quantisierung von bartowski, fester Stand
   per SHA-256 geprüft).
 
 ## Hinweis zu Gemma

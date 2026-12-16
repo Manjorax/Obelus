@@ -31,6 +31,7 @@ export async function onDrop({ over, leave, drop }) {
 const mockHandlers = new Set();
 const emit = (payload) => mockHandlers.forEach((h) => h(payload));
 let cancelled = false;
+let mockTerms = false;
 const sample = [
   { path: "C:\\Akten\\Bescheid_2024.pdf", name: "Bescheid_2024.pdf", size: 412_000, pages: 3 },
   { path: "C:\\Akten\\Scan_Arztbrief.pdf", name: "Scan_Arztbrief.pdf", size: 3_800_000, pages: 5 },
@@ -45,6 +46,8 @@ const mock = {
   inspect_paths: async () => sample,
   pick_output_dir: async () => "C:\\Users\\Sie\\Dokumente\\Geschwärzt",
   open_path: async () => {},
+  model_status: async () => ({ present: false, needs_terms: !mockTerms, terms_url: "https://ai.google.dev/gemma/terms" }),
+  accept_model_terms: async () => { mockTerms = true; },
   cancel_job: async () => { cancelled = true; },
   async start_job({ job }) {
     cancelled = false;

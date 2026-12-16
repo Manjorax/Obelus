@@ -47,7 +47,7 @@ _Vorschau der Oberfläche mit Beispieldaten._
 
 **Voraussetzungen:** Windows 10 oder 11 (x64). Empfohlen sind 16 GB RAM. Eine dedizierte Grafikkarte wird nicht benötigt.
 
-Schwest bringt alles Nötige mit, auch llama.cpp. Eine Einrichtung oder ein eigener Server ist nicht erforderlich. Beim ersten Stapel lädt Schwest einmalig das Standardmodell **Gemma 3 4B IT** (Q4_K_M, etwa 2,5 GB) herunter und prüft die SHA-256-Summe. Dafür werden Internetzugang und freier Speicher benötigt. Das Modell liegt danach unter `%LOCALAPPDATA%\Schwest\Modelle`. Es unterliegt den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
+Schwest bringt alles Nötige mit, auch llama.cpp. Eine Einrichtung oder ein eigener Server ist nicht erforderlich. Beim ersten Stapel fragt Schwest nach der Zustimmung zu den Gemma-Bedingungen und lädt dann einmalig das Standardmodell **Gemma 3 4B IT** (Q4_K_M, etwa 2,5 GB) herunter und prüft die SHA-256-Summe. Dafür werden Internetzugang und freier Speicher benötigt. Das Modell liegt danach unter `%LOCALAPPDATA%\Schwest\Modelle`. Es unterliegt den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
 
 ## Verwendung
 
