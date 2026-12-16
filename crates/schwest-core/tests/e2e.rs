@@ -70,7 +70,8 @@ fn end_to_end() {
 
     // Echte OCR, wenn die Modelle vorhanden sind (SCHWEST_OCR_DIR).
     if let Some(models) = std::env::var_os("SCHWEST_OCR_DIR") {
-        let ocr = Ocr::load(Path::new(&models)).unwrap();
+        let lib = std::env::var_os("SCHWEST_ORT_LIB").expect("SCHWEST_ORT_LIB fehlt");
+        let ocr = Ocr::load(Path::new(&models), Path::new(&lib)).unwrap();
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/umlaute.pdf");
         let doc = pages::open(&pdfium, &source).unwrap();
         let page = doc.pages().get(0).unwrap();
@@ -79,8 +80,7 @@ fn end_to_end() {
         let text: Vec<String> = rows.iter().map(|r| r[0].text.clone()).collect();
         eprintln!("OCR: {text:?}");
         let all = text.join("\n");
-        // Bekannte Grenze von ocrs: Umlaute und ß werden als „?“ erkannt (siehe docs/TECHSTACK.md).
-        for expected in ["M?ller", "wohnt", "Geboren", "1984", "beispiel"] {
+        for expected in ["Müller", "Köln", "Große Straße", "Düsseldorf", "1984", "beispiel"] {
             assert!(all.contains(expected), "OCR erkennt {expected:?} nicht: {all}");
         }
         // Scan-Pfad: Bild-PDF ohne Textebene wird über OCR geschwärzt.
@@ -93,6 +93,6 @@ fn end_to_end() {
         let doc = pages::open(&pdfium, &o.output).unwrap();
         let text = doc.pages().get(0).unwrap().text().unwrap().all();
         assert!(!text.contains("1984") && !text.contains("beispiel"), "geschwärzter Text noch durchsuchbar: {text}");
-        assert!(text.contains("wohnt"), "durchsuchbare Ebene fehlt: {text}");
+        assert!(text.contains("Köln") && text.contains("Straße"), "Suchebene ohne Umlaute: {text}");
     }
 }

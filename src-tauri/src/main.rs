@@ -127,7 +127,8 @@ fn run_job(app: &AppHandle, job: Job, cancel: &Cancel) -> Result<(), Error> {
     std::fs::create_dir_all(&out_dir).map_err(|e| Error::msg(format!("Der Speicherort ist nicht nutzbar: {e}")))?;
 
     emit(app, json!({"kind": "status", "text": "Texterkennung wird geladen …"}));
-    let ocr = Ocr::load(&res.join("ocr"))?;
+    let ort_lib = res.join(if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" });
+    let ocr = Ocr::load(&res.join("ocr"), &ort_lib)?;
     let pdfium = pages::load_pdfium(Some(&res))?;
 
     let status = |text: String| emit(app, json!({"kind": "status", "text": text}));

@@ -1,51 +1,243 @@
-//! Texterkennung mit ocrs (reines Rust, keine zusätzliche Laufzeitbibliothek).
+//! Texterkennung mit PaddleOCR (PP-OCRv4, über ONNX Runtime). Erkennt auch Umlaute und ß.
+//!
+//! Ablauf: Textzeilen finden (DB-Netz), jede Zeile zuschneiden und lesen (CRNN, CTC).
 use crate::geom::{Lines, Rect, Segment};
 use crate::pages::Image;
 use crate::{Error, Result};
-use ocrs::{ImageSource, OcrEngine, OcrEngineParams, TextItem};
-use rten::Model;
+use ort::session::Session;
+use ort::value::Tensor;
+use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
-pub const DETECTION_MODEL: &str = "text-detection.onnx";
-pub const RECOGNITION_MODEL: &str = "text-recognition.onnx";
+pub const DETECTION_MODEL: &str = "det.onnx";
+pub const RECOGNITION_MODEL: &str = "rec.onnx";
+pub const DICTIONARY: &str = "dict.txt";
+
+const MEAN_STD: f32 = 0.5;
+const MIN_SIDE: f32 = 736.0;
+const MAX_SIDE: f32 = 2000.0;
+const THRESHOLD: f32 = 0.3;
+const BOX_THRESHOLD: f32 = 0.5;
+const UNCLIP_RATIO: f32 = 1.6;
+const TEXT_SCORE: f32 = 0.5;
+const REC_HEIGHT: usize = 48;
+
+struct Engines {
+    detector: Session,
+    recognizer: Session,
+    alphabet: Vec<String>,
+}
 
 pub struct Ocr {
-    engine: Option<OcrEngine>,
+    engines: Option<Mutex<Engines>>,
 }
 
 fn normalized(text: &str) -> String {
     text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
+fn ocr_err(e: impl std::fmt::Display) -> Error {
+    Error::msg(format!("OCR fehlgeschlagen: {e}"))
+}
+
+/// Zeilenbox in Bildpixeln.
+#[derive(Clone, Copy, Debug)]
+struct PxBox {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+/// Bildausschnitt als normierter BGR-Tensor (NCHW) in der Zielgröße, bilinear skaliert.
+fn tensor_bgr(img: &Image, area: PxBox, out_w: usize, out_h: usize) -> Vec<f32> {
+    let (iw, ih) = (img.width as usize, img.height as usize);
+    let (aw, ah) = ((area.right - area.left).max(1.0), (area.bottom - area.top).max(1.0));
+    let mut out = vec![0f32; 3 * out_w * out_h];
+    for y in 0..out_h {
+        let sy = (area.top + (y as f32 + 0.5) * ah / out_h as f32 - 0.5).clamp(0.0, ih as f32 - 1.0);
+        let (y0, fy) = (sy.floor() as usize, sy - sy.floor());
+        let y1 = (y0 + 1).min(ih - 1);
+        for x in 0..out_w {
+            let sx = (area.left + (x as f32 + 0.5) * aw / out_w as f32 - 0.5).clamp(0.0, iw as f32 - 1.0);
+            let (x0, fx) = (sx.floor() as usize, sx - sx.floor());
+            let x1 = (x0 + 1).min(iw - 1);
+            for c in 0..3 {
+                let at = |xx: usize, yy: usize| img.rgb[(yy * iw + xx) * 3 + c] as f32;
+                let v = at(x0, y0) * (1.0 - fx) * (1.0 - fy) + at(x1, y0) * fx * (1.0 - fy) + at(x0, y1) * (1.0 - fx) * fy + at(x1, y1) * fx * fy;
+                // RGB -> BGR: Kanal 0 des Tensors ist Blau.
+                out[(2 - c) * out_w * out_h + y * out_w + x] = (v / 255.0 - MEAN_STD) / MEAN_STD;
+            }
+        }
+    }
+    out
+}
+
+/// DB-Nachbearbeitung: Wahrscheinlichkeitskarte -> Zeilenboxen (Bildpixel der Karte).
+fn boxes_from_map(map: &[f32], w: usize, h: usize) -> Vec<PxBox> {
+    let mut mask: Vec<bool> = map.iter().map(|&p| p > THRESHOLD).collect();
+    // Dilatation mit 2x2-Kern wie in RapidOCR.
+    let src = mask.clone();
+    for y in 0..h {
+        for x in 0..w {
+            if src[y * w + x] {
+                continue;
+            }
+            if (x > 0 && src[y * w + x - 1]) || (y > 0 && src[(y - 1) * w + x]) || (x > 0 && y > 0 && src[(y - 1) * w + x - 1]) {
+                mask[y * w + x] = true;
+            }
+        }
+    }
+    let mut seen = vec![false; w * h];
+    let mut boxes = Vec::new();
+    let mut queue = VecDeque::new();
+    for start in 0..w * h {
+        if !mask[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        queue.push_back(start);
+        let (mut l, mut t, mut r, mut b) = (w, h, 0usize, 0usize);
+        let (mut sum, mut count) = (0f32, 0usize);
+        while let Some(i) = queue.pop_front() {
+            let (x, y) = (i % w, i / w);
+            l = l.min(x);
+            r = r.max(x);
+            t = t.min(y);
+            b = b.max(y);
+            sum += map[i];
+            count += 1;
+            let mut push = |nx: usize, ny: usize| {
+                let n = ny * w + nx;
+                if mask[n] && !seen[n] {
+                    seen[n] = true;
+                    queue.push_back(n);
+                }
+            };
+            if x > 0 { push(x - 1, y) }
+            if x + 1 < w { push(x + 1, y) }
+            if y > 0 { push(x, y - 1) }
+            if y + 1 < h { push(x, y + 1) }
+        }
+        let (bw, bh) = ((r - l + 1) as f32, (b - t + 1) as f32);
+        if count < 4 || bw.min(bh) < 3.0 || sum / (count as f32) < BOX_THRESHOLD {
+            continue;
+        }
+        let d = bw * bh * UNCLIP_RATIO / (2.0 * (bw + bh));
+        boxes.push(PxBox {
+            left: (l as f32 - d).max(0.0),
+            top: (t as f32 - d).max(0.0),
+            right: (r as f32 + 1.0 + d).min(w as f32),
+            bottom: (b as f32 + 1.0 + d).min(h as f32),
+        });
+    }
+    boxes
+}
+
+/// CTC-Greedy-Dekodierung eines Ausgabetensors [T, K]. Gibt Text und mittlere Sicherheit zurück.
+fn ctc_decode(probs: &[f32], steps: usize, classes: usize, alphabet: &[String]) -> (String, f32) {
+    let (mut text, mut score, mut n, mut last) = (String::new(), 0f32, 0usize, 0usize);
+    for t in 0..steps {
+        let row = &probs[t * classes..(t + 1) * classes];
+        let (idx, &p) = row.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap_or((0, &0.0));
+        if idx != 0 && idx != last {
+            if let Some(c) = alphabet.get(idx) {
+                text.push_str(c);
+                score += p;
+                n += 1;
+            }
+        }
+        last = idx;
+    }
+    (text, if n == 0 { 0.0 } else { score / n as f32 })
+}
+
 impl Ocr {
-    /// Lädt die beiden Modelle aus `dir`.
-    pub fn load(dir: &Path) -> Result<Self> {
-        let load = |name: &str| {
-            Model::load_file(dir.join(name)).map_err(|e| Error::msg(format!("OCR-Modell {name} fehlt oder ist defekt: {e}")))
+    /// Lädt `det.onnx` und `rec.onnx` aus `models`. `ort_lib` ist der Pfad zur ONNX-Runtime-Bibliothek
+    /// (`onnxruntime.dll` bzw. `libonnxruntime.so`), die mit der App ausgeliefert wird.
+    pub fn load(models: &Path, ort_lib: &Path) -> Result<Self> {
+        static ENV: OnceLock<std::result::Result<ort::environment::Environment, String>> = OnceLock::new();
+        let env = ENV
+            .get_or_init(|| {
+                ort::init_from(ort_lib)
+                    .map_err(|e| format!("ONNX Runtime konnte nicht geladen werden ({}): {e}", ort_lib.display()))?
+                    .with_name("schwest")
+                    .build()
+                    .map_err(|e| format!("ONNX Runtime konnte nicht starten: {e}"))
+            })
+            .as_ref()
+            .map_err(|e| Error::msg(e.clone()))?;
+        let threads = std::thread::available_parallelism().map(|n| n.get().min(4)).unwrap_or(2);
+        let open = |name: &str| -> Result<Session> {
+            let fail = |e: &dyn std::fmt::Display| Error::msg(format!("OCR-Modell {name} fehlt oder ist defekt: {e}"));
+            let builder = Session::builder(env).map_err(|e| fail(&e))?;
+            let mut builder = builder.with_intra_threads(threads).map_err(|e| fail(&e))?;
+            builder.commit_from_file(models.join(name)).map_err(|e| fail(&e))
         };
-        let engine = OcrEngine::new(OcrEngineParams {
-            detection_model: Some(load(DETECTION_MODEL)?),
-            recognition_model: Some(load(RECOGNITION_MODEL)?),
-            ..Default::default()
-        })
-        .map_err(|e| Error::msg(format!("OCR konnte nicht starten: {e}")))?;
-        Ok(Self { engine: Some(engine) })
+        let (detector, recognizer) = (open(DETECTION_MODEL)?, open(RECOGNITION_MODEL)?);
+        // Zeichenliste: bevorzugt dict.txt neben dem Modell, sonst die Metadaten des Modells.
+        let characters = std::fs::read_to_string(models.join(DICTIONARY))
+            .ok()
+            .or_else(|| recognizer.metadata().ok().and_then(|m| m.custom("character")))
+            .ok_or_else(|| Error::msg("Dem OCR-Modell fehlt die Zeichenliste."))?;
+        // „blank“ am Anfang (CTC), Leerzeichen am Ende.
+        let mut alphabet = vec![String::new()];
+        alphabet.extend(characters.lines().map(str::to_string));
+        alphabet.push(" ".into());
+        Ok(Self { engines: Some(Mutex::new(Engines { detector, recognizer, alphabet })) })
     }
 
     /// Ohne Texterkennung (nur vorhandener PDF-Text). Für Tests.
     pub fn disabled() -> Self {
-        Self { engine: None }
+        Self { engines: None }
+    }
+
+    fn detect(engines: &mut Engines, image: &Image) -> Result<Vec<PxBox>> {
+        let (w, h) = (image.width as f32, image.height as f32);
+        let mut ratio = if w.min(h) < MIN_SIDE { MIN_SIDE / w.min(h) } else { 1.0 };
+        if w.max(h) * ratio > MAX_SIDE {
+            ratio = MAX_SIDE / w.max(h);
+        }
+        let round32 = |v: f32| ((v / 32.0).round().max(1.0) as usize) * 32;
+        let (rw, rh) = (round32(w * ratio), round32(h * ratio));
+        let input = tensor_bgr(image, PxBox { left: 0.0, top: 0.0, right: w, bottom: h }, rw, rh);
+        let tensor = Tensor::from_array(([1usize, 3, rh, rw], input)).map_err(ocr_err)?;
+        let outputs = engines.detector.run(ort::inputs![tensor]).map_err(ocr_err)?;
+        let (shape, map) = outputs[0].try_extract_tensor::<f32>().map_err(ocr_err)?;
+        let (mh, mw) = (shape[shape.len() - 2] as usize, shape[shape.len() - 1] as usize);
+        let (sx, sy) = (w / mw as f32, h / mh as f32);
+        Ok(boxes_from_map(map, mw, mh)
+            .into_iter()
+            .map(|b| PxBox { left: b.left * sx, top: b.top * sy, right: (b.right * sx).min(w), bottom: (b.bottom * sy).min(h) })
+            .collect())
+    }
+
+    fn recognize(engines: &mut Engines, image: &Image, area: PxBox) -> Result<Option<String>> {
+        let (aw, ah) = ((area.right - area.left).max(1.0), (area.bottom - area.top).max(1.0));
+        let width = ((REC_HEIGHT as f32 * aw / ah).ceil() as usize).clamp(16, 4000);
+        let input = tensor_bgr(image, area, width, REC_HEIGHT);
+        let tensor = Tensor::from_array(([1usize, 3, REC_HEIGHT, width], input)).map_err(ocr_err)?;
+        let outputs = engines.recognizer.run(ort::inputs![tensor]).map_err(ocr_err)?;
+        let (shape, probs) = outputs[0].try_extract_tensor::<f32>().map_err(ocr_err)?;
+        let (steps, classes) = (shape[shape.len() - 2] as usize, shape[shape.len() - 1] as usize);
+        if classes != engines.alphabet.len() {
+            return Err(Error::msg(format!("Zeichenliste ({}) und OCR-Modell ({classes}) passen nicht zusammen.", engines.alphabet.len())));
+        }
+        let (text, score) = ctc_decode(probs, steps, classes, &engines.alphabet);
+        Ok((score >= TEXT_SCORE && !text.trim().is_empty()).then_some(text))
     }
 
     /// Erkennt Zeilen. Zeilen, die vorhandenem PDF-Text entsprechen, werden ausgelassen.
     pub fn lines(&self, image: &Image, scale: f32, native: &Lines) -> Result<Lines> {
-        let Some(engine) = &self.engine else { return Ok(Vec::new()) };
-        let fail = |e: &dyn std::fmt::Display| Error::msg(format!("OCR fehlgeschlagen: {e}"));
-        let source = ImageSource::from_bytes(&image.rgb, (image.width, image.height)).map_err(|e| fail(&e))?;
-        let input = engine.prepare_input(source).map_err(|e| fail(&e))?;
-        let words = engine.detect_words(&input).map_err(|e| fail(&e))?;
-        let grouped = engine.find_text_lines(&input, &words);
-        let recognized = engine.recognize_text(&input, &grouped).map_err(|e| fail(&e))?;
+        let Some(engines) = &self.engines else { return Ok(Vec::new()) };
+        let mut engines = engines.lock().map_err(|_| Error::msg("OCR ist nicht verfügbar."))?;
+        let mut boxes = Self::detect(&mut engines, image)?;
+        // Lesereihenfolge: von oben nach unten, bei gleicher Zeile von links nach rechts.
+        boxes.sort_by(|a, b| {
+            let tol = (a.bottom - a.top).min(b.bottom - b.top) / 2.0;
+            if (a.top - b.top).abs() < tol { a.left.total_cmp(&b.left) } else { a.top.total_cmp(&b.top) }
+        });
         let native_keys: Vec<(String, Rect)> = native
             .iter()
             .filter(|row| !row.is_empty())
@@ -55,13 +247,9 @@ impl Ocr {
             })
             .collect();
         let mut rows = Vec::new();
-        for line in recognized.into_iter().flatten() {
-            let text = line.to_string();
-            if text.trim().is_empty() {
-                continue;
-            }
-            let b = line.bounding_rect();
-            let rect = Rect { left: b.left() as f32 / scale, top: b.top() as f32 / scale, right: b.right() as f32 / scale, bottom: b.bottom() as f32 / scale };
+        for b in boxes {
+            let Some(text) = Self::recognize(&mut engines, image, b)? else { continue };
+            let rect = Rect { left: b.left / scale, top: b.top / scale, right: b.right / scale, bottom: b.bottom / scale };
             let key = normalized(&text);
             if native_keys.iter().any(|(k, r)| *k == key && rect.intersects(r)) {
                 continue;
@@ -69,5 +257,45 @@ impl Ocr {
             rows.push(vec![Segment { text, rect }]);
         }
         Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctc_collapses_repeats_and_blanks() {
+        let alphabet: Vec<String> = ["", "a", "b", " "].iter().map(|s| s.to_string()).collect();
+        // Schritte: a a blank a b b -> "aab"
+        let rows = [1usize, 1, 0, 1, 2, 2];
+        let mut probs = Vec::new();
+        for r in rows {
+            let mut v = vec![0.0; 4];
+            v[r] = 0.9;
+            probs.extend(v);
+        }
+        if classes != engines.alphabet.len() {
+            return Err(Error::msg(format!("Zeichenliste ({}) und OCR-Modell ({classes}) passen nicht zusammen.", engines.alphabet.len())));
+        }
+        let (text, score) = ctc_decode(&probs, rows.len(), 4, &alphabet);
+        assert_eq!(text, "aab");
+        assert!(score > 0.8);
+    }
+
+    #[test]
+    fn db_postprocess_finds_a_line_and_ignores_noise() {
+        let (w, h) = (100, 40);
+        let mut map = vec![0.0f32; w * h];
+        for y in 15..22 {
+            for x in 10..80 {
+                map[y * w + x] = 0.9;
+            }
+        }
+        map[5 * w + 5] = 0.9; // einzelnes Rauschpixel
+        let boxes = boxes_from_map(&map, w, h);
+        assert_eq!(boxes.len(), 1);
+        let b = boxes[0];
+        assert!(b.left < 10.0 && b.right > 80.0 && b.top < 15.0 && b.bottom > 22.0);
     }
 }

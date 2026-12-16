@@ -11,8 +11,9 @@ Windows-Datei enthält die mitgelieferten Lizenztexte im Verzeichnis
 - [PDFium](https://pdfium.googlesource.com/pdfium) (BSD-3-Clause und Apache-2.0)
   über [pdfium-render](https://github.com/ajrcarey/pdfium-render) und die
   Binärdateien von [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries).
-- [ocrs](https://github.com/robertknight/ocrs) und [rten](https://github.com/robertknight/rten)
-  samt Modellen (MIT oder Apache-2.0) für die Texterkennung.
+- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (Apache-2.0) mit den über
+  [RapidOCR](https://github.com/RapidAI/RapidOCR) bereitgestellten ONNX-Modellen sowie
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) und [ort](https://github.com/pykeio/ort) für die Texterkennung.
 - [Tauri](https://tauri.app) (MIT oder Apache-2.0) und weitere Rust-Bibliotheken
   mit ihren jeweiligen Lizenzen. Die Oberfläche nutzt die Schrift
   [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next)

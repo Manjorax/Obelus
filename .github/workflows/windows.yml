@@ -32,6 +32,7 @@ jobs:
         env:
           SCHWEST_PDFIUM_DIR: ${{ github.workspace }}/src-tauri/resources
           SCHWEST_OCR_DIR: ${{ github.workspace }}/src-tauri/resources/ocr
+          SCHWEST_ORT_LIB: ${{ github.workspace }}/src-tauri/resources/libonnxruntime.so
         run: cargo test -p schwest-core
 
   build:

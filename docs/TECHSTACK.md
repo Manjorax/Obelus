@@ -22,7 +22,7 @@ Gewählt ist Tauri, weil die Oberfläche für „schön und für alle einfach“
 Ablauf im Rust-Kern (`crates/schwest-core`):
 
 1. **PDFium** (`pdfium-render`) rendert Seiten und liefert vorhandenen Text samt Position. Die DLL liegt neben der App (ca. 4 MB).
-2. **OCR** mit `ocrs` (reines Rust, ONNX-frei, zwei Modelle von zusammen etwa 12 MB). Das ersetzt RapidOCR, ONNX Runtime und OpenCV.
+2. **OCR** mit PaddleOCR über `ort` (ONNX Runtime als mitgelieferte DLL): PP-OCRv4 findet Textzeilen, das PP-OCRv5-Lateinmodell liest sie und erkennt Umlaute und ß. Vor- und Nachbearbeitung sind in Rust geschrieben, OpenCV und Python entfallen.
 3. **Erkennung**: feste Muster und ID-Regeln (1:1 aus der Python-Version übernommen, mit Tests) plus **Gemma 3 4B** über ein mitgeliefertes `llama-server.exe` von llama.cpp. Das Modell (2,5 GB) wird beim ersten Start einmalig geladen und per SHA-256 geprüft. Ollama und eigene Endpunkte entfallen.
 4. **Ausgabe**: wie bisher nur neu erzeugte Seitenbilder, optional mit neuer unsichtbarer OCR-Textebene.
 
@@ -30,7 +30,7 @@ Erwartete Größe des Installers: grob 35 bis 45 MB statt 126 MB (App, PDFium, l
 
 ## Offene Punkte
 
-- **OCR-Qualität (geprüft, mit Einschränkung)**: Die OCR läuft im Test auf einer gerenderten Seite und schwärzt Scans korrekt. `ocrs` erkennt aber **Umlaute und ß nicht** und liefert ein „?“ (aus „Müller“ wird „M?ller“). Das Sprachmodell sieht denselben Text, die Schwärzung trifft deshalb trotzdem, aber die optionale Suchebene enthält „?“ statt Umlauten. Falls das nicht reicht, ist PaddleOCR über `ort` der Plan B. Er kostet etwa 15 MB mehr, weil die ONNX Runtime dazukommt. Die OCR-Anbindung sitzt hinter `ocr.rs` und ist austauschbar.
+- **OCR-Qualität**: `ocrs` erkannte Umlaute und ß nicht („Müller“ wurde „M?ller“), deshalb ist die OCR auf PaddleOCR umgestellt. Die Tests prüfen Umlaute, Suchebene und Schwärzung auf einer gerenderten Scan-Seite.
 - **Nicht in dieser Umgebung geprüft**: der Windows-Build, der Start von `llama-server.exe` und echte Gemma-Anfragen.
 - **Geprüft** sind Regeln, PDF-Ausgabe, PDFium-Rendering, OCR auf einer Scan-Seite, Text-Schwärzung, Abbruch, Modell-Download und die Oberfläche im Browser.
 - **Windows 10 ohne WebView2**: der Installer lädt es dabei einmalig nach (siehe `tauri.conf.json`).

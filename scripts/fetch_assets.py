@@ -5,6 +5,7 @@ Optional: --platform linux lädt PDFium für Linux (nur für Tests auf Entwicklu
 """
 import hashlib
 import io
+import json
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
@@ -18,8 +19,14 @@ PDFIUM_WIN_SHA256 = "6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd
 LLAMA_TAG = "b13373"
 LLAMA_ZIP = f"llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
 LLAMA_SHA256 = "0d3eefe9dde53825fd060ed2040deca259a031068a1a3ea0c0c2b74a216f875a"
-OCR_MODELS = ("text-detection.onnx", "text-recognition.onnx")  # ocrs, MIT/Apache-2.0
-OCR_URL = "https://ocrs-models.s3-accelerate.amazonaws.com/"
+# OCR: PP-OCRv4-Erkennung (Zeilen finden) aus dem RapidOCR-Paket, PP-OCRv5-Latein-Erkennung (liest Umlaute und ß).
+RAPIDOCR_WHEEL = "rapidocr_onnxruntime-1.4.4-py3-none-any.whl"
+RAPIDOCR_SHA256 = "971d7d5f223a7a808662229df1ef69893809d8457d834e6373d3854bc1782cbf"
+LATIN_BASE = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/"
+LATIN_REC = LATIN_BASE + "onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile_infer.onnx"
+LATIN_REC_SHA256 = "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a"
+LATIN_DICT = LATIN_BASE + "paddle/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile_infer/ppocrv5_latin_dict.txt"
+ORT_VERSION = "1.32.0"  # ONNX Runtime (MIT), Bibliothek aus dem offiziellen PyPI-Paket
 
 
 def download(url, limit):
@@ -68,11 +75,40 @@ def llama():
 def ocr():
     target = RES / "ocr"
     target.mkdir(parents=True, exist_ok=True)
-    for name in OCR_MODELS:
-        data = download(OCR_URL + name, 40_000_000)
-        if len(data) < 100_000:
-            raise SystemExit(f"OCR-Modell {name} ist unerwartet klein.")
-        (target / name).write_bytes(data)
+    wheel = download(f"https://pypi.org/pypi/rapidocr-onnxruntime/1.4.4/json", 1_000_000)
+    entry = next(f for f in json.loads(wheel)["urls"] if f["filename"] == RAPIDOCR_WHEEL)
+    data = download(entry["url"], 40_000_000)
+    if hashlib.sha256(data).hexdigest() != RAPIDOCR_SHA256:
+        raise SystemExit("Prüfsumme des RapidOCR-Pakets stimmt nicht.")
+    with ZipFile(io.BytesIO(data)) as archive:
+        (target / "det.onnx").write_bytes(archive.read("rapidocr_onnxruntime/models/ch_PP-OCRv4_det_infer.onnx"))
+    rec = download(LATIN_REC, 40_000_000)
+    if hashlib.sha256(rec).hexdigest() != LATIN_REC_SHA256:
+        raise SystemExit("Prüfsumme des Latein-Erkennungsmodells stimmt nicht.")
+    (target / "rec.onnx").write_bytes(rec)
+    words = download(LATIN_DICT, 1_000_000)
+    text = words.decode("utf-8")
+    if "ü" not in text or "ß" not in text or text.count("\n") < 200:
+        raise SystemExit("Die Zeichenliste des OCR-Modells ist unerwartet.")
+    (target / "dict.txt").write_bytes(words)
+
+
+def onnxruntime(platform):
+    """Lädt die ONNX-Runtime-Bibliothek (wird zur Laufzeit geladen) aus dem PyPI-Rad."""
+    tag = {"win": "win_amd64", "linux": "manylinux_2_28_x86_64"}[platform]
+    info = json.loads(download(f"https://pypi.org/pypi/onnxruntime/{ORT_VERSION}/json", 1_000_000))
+    entry = next(f for f in info["urls"] if "-cp312-" in f["filename"] and f["filename"].endswith(f"{tag}.whl"))
+    data = download(entry["url"], 80_000_000)
+    if hashlib.sha256(data).hexdigest() != entry["digests"]["sha256"]:
+        raise SystemExit("Prüfsumme der ONNX Runtime stimmt nicht.")
+    wanted = {"win": ("onnxruntime/capi/onnxruntime.dll", "onnxruntime.dll"),
+              "linux": (f"onnxruntime/capi/libonnxruntime.so.{ORT_VERSION}", "libonnxruntime.so")}[platform]
+    with ZipFile(io.BytesIO(data)) as archive:
+        (RES / wanted[1]).write_bytes(archive.read(wanted[0]))
+        (RES / "licenses").mkdir(exist_ok=True)
+        notice = next((n for n in archive.namelist() if n.endswith("LICENSE")), None)
+        if notice:
+            (RES / "licenses" / "ONNXRuntime-LICENSE.txt").write_bytes(archive.read(notice))
 
 
 if __name__ == "__main__":
@@ -81,5 +117,6 @@ if __name__ == "__main__":
     pdfium(platform)
     if platform == "win":
         llama()
+    onnxruntime(platform)
     ocr()
     print("Fertig:", *sorted(str(p.relative_to(RES)) for p in RES.rglob("*") if p.is_file()), sep="\n  ")
