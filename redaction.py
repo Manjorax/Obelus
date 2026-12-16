@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 import pymupdf as pdf
 
 
-MODELS = ("qwen2.5:3b", "qwen2.5:7b")
+MODELS = ("ministral-3:3b", "ministral-3:8b")
 PATTERNS = [
     re.compile(r"[\w.%+\-]+@[\w.\-]+\.[a-z]{2,}", re.I),
     re.compile(r"(?<!\w)[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}(?!\w)"),
@@ -66,10 +66,13 @@ class Ollama:
         finally:
             connection.close()
 
-    def check(self):
+    def available(self):
         tags = self.request("GET", "/api/tags", timeout=5)
-        if self.model not in {item.get("name") for item in tags.get("models", [])}:
-            raise RuntimeError(f"Modell fehlt. In PowerShell ausführen: ollama pull {self.model}")
+        return self.model in {item.get("name") for item in tags.get("models", [])}
+
+    def check(self):
+        if not self.available():
+            raise RuntimeError(f"Das lokale Modell {self.model} ist nicht verfügbar.")
 
     def detect(self, content):
         result = self.request("POST", "/api/chat", json.dumps({

@@ -1,13 +1,25 @@
 """End-to-end export smoke test using synthetic data and a model stand-in."""
 from pathlib import Path
+import sys
 import tempfile
+from unittest.mock import patch
 
 import pymupdf as pdf
 
-from redaction import Cancelled, make_ocr, redact
+from ollama_setup import prepare
+from redaction import Cancelled, MODELS, Ollama, make_ocr, redact
 
 
 def run():
+    # A missing model must be fetched even when Ollama is already installed.
+    with patch("ollama_setup.Ollama") as ollama, patch("ollama_setup.server_version", return_value=(0, 40, 0)), \
+            patch("ollama_setup.pull") as pull_model, patch("ollama_setup.install") as install:
+        ollama.return_value.available.return_value = False
+        prepare(MODELS[0], lambda: False, lambda detail: None)
+        assert not install.called
+        assert pull_model.call_args.args[0] == MODELS[0]
+        ollama.return_value.check.assert_called_once()
+
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / "probe.pdf"
         with pdf.open() as doc:
@@ -54,4 +66,10 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    if "--live-ollama" in sys.argv:
+        model = prepare(MODELS[0], lambda: False, lambda detail: print(detail, flush=True))
+        assert isinstance(model, Ollama)
+        terms = model.detect("Kontakt der Testperson: ada.beispiel@example.org")
+        assert any("ada.beispiel@example.org" in term for term in terms), terms
+    else:
+        run()
