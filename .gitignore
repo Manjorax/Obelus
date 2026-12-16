@@ -2,3 +2,11 @@
 __pycache__/
 build/
 dist/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
