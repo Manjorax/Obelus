@@ -107,6 +107,12 @@ fn name_rules() -> &'static [Regex] {
     })
 }
 
+/// Zeile, die nur aus zwei bis vier Namenswörtern besteht.
+fn own_line_name() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| re(&format!(r"(?-i:^[ \t]*{NAME_TOKEN}(?:[ \t]+(?:(?:von|van|de|der|den|zu|zur)[ \t]+)*{NAME_TOKEN}){{1,3}}[ \t]*$)")))
+}
+
 /// Text mit Byte-Offsets je Segment, damit Treffer Seitenbereichen zugeordnet werden können.
 pub struct Indexed {
     pub text: String,
@@ -351,7 +357,21 @@ pub fn find_hits(
                 if hits.is_empty() {
                     missed.insert(term);
                 }
-                spans.extend(hits.iter().map(|m| (m.start(), m.end(), finding.kind)));
+                for m in &hits {
+                    let (mut lo, mut hi) = (m.start(), m.end());
+                    // Das Modell liefert oft nur den Vornamen: steht der Fund allein in einer Zeile mit
+                    // weiteren Namenswörtern ("Zilly Zahnfee"), gilt die ganze Zeile als Name.
+                    if finding.kind == Kind::Person {
+                        let line_lo = text[..lo].rfind('\n').map_or(0, |i| i + 1);
+                        let line_hi = text[hi..].find('\n').map_or(text.len(), |i| hi + i);
+                        let line = &text[line_lo..line_hi];
+                        if line.len() <= 80 && own_line_name().is_match(line).unwrap_or(false) {
+                            lo = line_lo + (line.len() - line.trim_start().len());
+                            hi = line_hi - (line.len() - line.trim_end().len());
+                        }
+                    }
+                    spans.push((lo, hi, finding.kind));
+                }
             }
         }
     }
@@ -489,6 +509,15 @@ mod tests {
         assert!(found(&["und", "Käthe", "Köhler", "(Mieter),"], &[]).iter().any(|h| h.text == "Käthe Köhler"));
         let hits = rows(&[&["Rechnungsempfänger:"], &["Sören", "Lehmann"]]);
         assert!(hits.iter().any(|h| h.kind == Kind::Person && h.text == "Sören Lehmann"));
+    }
+
+    #[test]
+    fn model_first_name_grows_to_the_whole_name_line() {
+        let lines: Lines = vec![line(&["Zilly", "Zahnfee"]), line(&["Kerstin", "15.03.12", "J"])];
+        let mut ask = |_: &str| Ok(vec![Finding { text: "Zilly".into(), kind: Kind::Person }, Finding { text: "Kerstin".into(), kind: Kind::Person }]);
+        let hits = find_hits(&lines, &mut ask, &[], &Cancel::default()).unwrap().hits;
+        assert!(hits.iter().any(|h| h.text == "Zilly Zahnfee"));
+        assert!(hits.iter().any(|h| h.text == "Kerstin") && !hits.iter().any(|h| h.text.starts_with("Kerstin 15")));
     }
 
     #[test]
