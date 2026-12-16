@@ -101,3 +101,7 @@ Fehler melden, Ideen einbringen und Code beitragen ist willkommen. Siehe [CONTRI
 Schwest darf kostenlos genutzt, verändert und kostenlos weitergegeben werden, auch im beruflichen Einsatz. **Der Verkauf der App und veränderter Fassungen ist untersagt.** Der genaue Text steht in [LICENSE](LICENSE). Bibliotheken und Modelle behalten ihre [eigenen Lizenzbedingungen](THIRD_PARTY.md).
 
 Fassungen, die bereits unter der GNU AGPL v3 veröffentlicht wurden (bis einschließlich Quellstand `5ff3f43`), behalten die Rechte aus ihrer [damaligen Lizenz](licenses/legacy-AGPL-3.0.txt). Der aktuelle Download enthält PDFium anstelle der früheren AGPL-PDF-Bibliothek.
+
+## Technik
+
+Schwest ist in Rust geschrieben (Tauri 2, PDFium, ocrs, mitgeliefertes llama.cpp mit Gemma 3) und ohne Ollama oder eigenen Endpunkt sofort einsatzbereit. Begründung und offene Punkte stehen in [docs/TECHSTACK.md](docs/TECHSTACK.md).

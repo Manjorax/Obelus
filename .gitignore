@@ -10,3 +10,6 @@ dist/
 .vscode/
 .DS_Store
 Thumbs.db
+target/
+src-tauri/gen/
+node_modules/

@@ -1,107 +1,69 @@
-name: Windows EXE
+name: Windows-Installer
 
 on:
   workflow_dispatch:
     inputs:
-      verify_setup:
-        description: Install Ollama and test a real local inference
+      release:
+        description: Installer als Release "windows" veröffentlichen
         type: boolean
         default: false
-      verify_gemma:
-        description: Test the packaged llama.cpp runtime with the real Gemma model
-        type: boolean
-        default: false
+  pull_request:
   push:
     branches: [main]
-    paths:
-      - "**.py"
-      - "requirements*.txt"
-      - "Schwest.spec"
-      - ".github/workflows/windows.yml"
 
 permissions:
   contents: write
 
 concurrency:
-  group: windows-exe
+  group: windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: windows-2022
-    timeout-minutes: 30
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          architecture: x64
-          cache: pip
-      - run: python -m pip install -r requirements-build.txt
-      - run: python smoke_test.py
-      - name: Test silent installation and real local model
-        if: inputs.verify_setup
-        run: python smoke_test.py --live-ollama
-      - name: Fetch official llama.cpp CPU runtime
-        run: python fetch_llama_runtime.py
-      - name: Build Windows executable
-        run: python -m PyInstaller --noconfirm --clean Schwest.spec
-      - name: Test packaged executable
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: PDFium für Tests laden
+        run: python3 scripts/fetch_assets.py --platform linux
+      - name: Kern testen
+        env:
+          SCHWEST_PDFIUM_DIR: ${{ github.workspace }}/src-tauri/resources
+        run: cargo test -p schwest-core
+
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Laufzeitdateien laden (PDFium, llama.cpp, OCR-Modelle)
+        run: python scripts/fetch_assets.py
+      - name: Tauri-Werkzeug installieren
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Installer bauen
+        run: cargo tauri build
+      - name: Größe melden
         shell: pwsh
-        run: |
-          $env:SCHWEST_TEST_LOG = Join-Path $env:RUNNER_TEMP 'schwest-self-test.log'
-          $process = Start-Process -FilePath 'dist/Schwest.exe' -ArgumentList '--self-test' -Wait -PassThru
-          if (Test-Path $env:SCHWEST_TEST_LOG) { Get-Content $env:SCHWEST_TEST_LOG }
-          if ($process.ExitCode -ne 0) { throw "Packaged smoke test failed: $($process.ExitCode)" }
-      - name: Test packaged Gemma first run and inference
-        if: inputs.verify_gemma
-        shell: pwsh
-        run: |
-          $env:SCHWEST_TEST_LOG = Join-Path $env:RUNNER_TEMP 'schwest-gemma-test.log'
-          $process = Start-Process -FilePath 'dist/Schwest.exe' -ArgumentList '--live-gemma' -Wait -PassThru
-          if (Test-Path $env:SCHWEST_TEST_LOG) { Get-Content $env:SCHWEST_TEST_LOG }
-          if ($process.ExitCode -ne 0) { throw "Gemma first-run test failed: $($process.ExitCode)" }
+        run: Get-ChildItem target/release/bundle/nsis/*.exe | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
       - uses: actions/upload-artifact@v4
         with:
           name: Schwest-Windows-x64
-          path: dist/Schwest.exe
+          path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
-      - name: Publish direct Windows download
-        if: github.ref == 'refs/heads/main'
+      - name: Release veröffentlichen
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release)
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: pwsh
         run: |
-          gh release view windows --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload windows 'dist/Schwest.exe' --clobber --repo $env:GITHUB_REPOSITORY
-          } else {
-            gh release create windows 'dist/Schwest.exe' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title 'Schwest für Windows' --notes 'Windows x64 mit integriertem llama.cpp und automatischem Gemma-Download.'
-          }
+          $built = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
+          $file = Join-Path $env:RUNNER_TEMP 'Schwest-Setup.exe'
+          Copy-Item $built $file
+          gh release view windows *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload windows $file --clobber }
+          else { gh release create windows $file --target $env:GITHUB_SHA --latest --title 'Schwest für Windows' --notes 'Windows-Installer (x64). Alles Nötige ist enthalten, das Sprachmodell wird beim ersten Start einmalig geladen.' }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Commit executable to the repo
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
-        run: |
-          $size = (Get-Item 'dist/Schwest.exe').Length
-          Write-Host "Schwest.exe: $size bytes"
-          if ($size -ge 100MB) {
-            git lfs install --local
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            git lfs track 'Schwest.exe'
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            git add -- .gitattributes
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          Copy-Item 'dist/Schwest.exe' 'Schwest.exe'
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- Schwest.exe
-          git diff --cached --quiet
-          if ($LASTEXITCODE -eq 1) {
-            git commit -m 'Build Schwest.exe for Windows x64'
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            git push origin HEAD:main
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } elseif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          exit 0
