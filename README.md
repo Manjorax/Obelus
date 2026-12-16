@@ -98,9 +98,13 @@ Fehler melden, Ideen einbringen und Code beitragen ist willkommen. Siehe [CONTRI
 
 ## Lizenz
 
+Schwest ist **Source Available, aber keine Open-Source-Software** im Sinne der OSI-Definition, weil der Verkauf untersagt ist.
+
 Schwest darf kostenlos genutzt, verändert und kostenlos weitergegeben werden, auch im beruflichen Einsatz. **Der Verkauf der App und veränderter Fassungen ist untersagt.** Der genaue Text steht in [LICENSE](LICENSE). Bibliotheken und Modelle behalten ihre [eigenen Lizenzbedingungen](THIRD_PARTY.md).
 
 Fassungen, die bereits unter der GNU AGPL v3 veröffentlicht wurden (bis einschließlich Quellstand `5ff3f43`), behalten die Rechte aus ihrer [damaligen Lizenz](licenses/legacy-AGPL-3.0.txt). Der aktuelle Download enthält PDFium anstelle der früheren AGPL-PDF-Bibliothek.
+
+Schwest lädt beim ersten Start das Sprachmodell Gemma 3 herunter. Dafür gelten die [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms) und die [Richtlinie zur unzulässigen Nutzung](https://ai.google.dev/gemma/prohibited_use_policy). Details stehen in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Technik
 
