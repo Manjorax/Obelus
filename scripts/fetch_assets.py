@@ -18,7 +18,7 @@ PDFIUM_WIN_SHA256 = "6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd
 LLAMA_TAG = "b13373"
 LLAMA_ZIP = f"llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
 LLAMA_SHA256 = "0d3eefe9dde53825fd060ed2040deca259a031068a1a3ea0c0c2b74a216f875a"
-OCR_MODELS = ("text-detection.rten", "text-recognition.rten")  # ocrs, MIT/Apache-2.0
+OCR_MODELS = ("text-detection.onnx", "text-recognition.onnx")  # ocrs, MIT/Apache-2.0
 OCR_URL = "https://ocrs-models.s3-accelerate.amazonaws.com/"
 
 
@@ -70,7 +70,7 @@ def ocr():
     target.mkdir(parents=True, exist_ok=True)
     for name in OCR_MODELS:
         data = download(OCR_URL + name, 40_000_000)
-        if len(data) < 1_000_000:
+        if len(data) < 100_000:
             raise SystemExit(f"OCR-Modell {name} ist unerwartet klein.")
         (target / name).write_bytes(data)
 
