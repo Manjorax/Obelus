@@ -60,7 +60,8 @@ jobs:
           cargo fetch --locked
           python scripts/gen_crate_licenses.py
       - name: Tauri-Werkzeug installieren
-        run: cargo install tauri-cli --version "^2" --locked
+        # Festgelegt, weil src-tauri/windows/installer.nsi zur Vorlage dieser Version passen muss.
+        run: cargo install tauri-cli --version "=2.13.1" --locked
       - name: Installer bauen
         run: cargo tauri build
       - name: Größe melden
