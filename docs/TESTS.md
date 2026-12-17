@@ -49,6 +49,58 @@ Nachtrag Gehaltsabrechnung: Auf einem echten Bezügebescheid (Muster, Scan) meld
 
 Nicht gemessen: echte Scans mit Fotos oder Stempeln und andere Modellgrößen. Handschrift: siehe [HANDSCHRIFT.md](HANDSCHRIFT.md). Mit `--log-model` zeigt das Messprogramm jede Fundstelle des Modells, mit `OBELUS_EVAL_DUMP=1` den gelesenen OCR-Text.
 
+## Pixelmessung auf freiem Fließtext (Deutsch und Englisch)
+
+Das ältere Korpus oben ist deutsch, synthetisch und besteht aus Formularen mit Beschriftungen. Es sagt wenig darüber, wie gut Angaben in laufenden Sätzen, in englischen Texten und auf schlechten Scans geschwärzt werden. Deshalb gibt es eine zweite Messung, getrennt von den Regeln:
+
+- `scripts/eval/make_corpus_free.py` erzeugt Briefe und Notizen auf Deutsch und Englisch (UK, US), in denen Namen, Anschriften, Telefonnummern, E-Mail-Adressen, IBAN, Geburtsdaten, Ausweis- und Versicherungsnummern und Kfz-Kennzeichen mitten im Satz stehen. Dazwischen stehen Ablenker (Beträge, Uhrzeiten, Fristen, Artikel- und Versionsnummern, Paragraphen). Das Skript importiert nichts aus den Regeln und hat eigene Namenslisten und Satzvorlagen. Schriftarten (acht, Serifen und serifenlos), Größen (8 bis 14 pt) und Zeilenabstände wechseln.
+- Je Dokument entstehen drei Varianten: mit Textebene, als simulierter Scan (leichte Drehung, Unschärfe, Rauschen, ungleichmäßiges Licht, JPEG) und als simuliertes Foto (stärkere Drehung und Verzerrung, 150 dpi, stärkere Kompression). Zu jeder Variante gehört eine Maske mit der genauen Tintenfläche jeder Angabe.
+- `cargo run --release -p obelus-core --example eval_pixels -- KORPUS --ocr … --ort …` schwärzt jede PDF mit dem vollen Ablauf (optional mit `--model-url` und `--model` für ein lokales Modell), rendert die Ausgabe und zählt **Pixel, nicht Text**: Eine Angabe ist *vollständig* geschwärzt, wenn mindestens 99 % ihrer Tintenpixel in einer neu geschwärzten Fläche liegen, *teilweise*, wenn zwischen 1 und 99 % bedeckt sind (der Rest ist lesbar), und *übersehen* unter 1 %. Ablenker zählen als Fehlalarm, wenn mehr als die Hälfte ihrer Tinte geschwärzt ist. Angegeben sind außerdem der Anteil geschwärzter Tinte von normalem Text und Wilson-Intervalle (95 %).
+
+```bash
+python3 scripts/eval/make_corpus_free.py --out /tmp/frei --seed 1 --count 12              # 24 Dokumente x 3 Varianten
+python3 scripts/eval/make_corpus_free.py --out /tmp/frei-alt --seed 11 --count 12 --templates alt
+cargo run --release -p obelus-core --example eval_pixels -- /tmp/frei --ocr src-tauri/resources/ocr --ort src-tauri/resources/libonnxruntime.so
+```
+
+Ablauf der Messungen: Die Regeln wurden an Startwert 1 entwickelt. Die Startwerte 2 und 3 (je 12 Dokumente je Sprache, 3 Varianten) wurden nur gemessen. Weil alle drei Startwerte dieselben Satzvorlagen verwenden, sind sie nicht unabhängig voneinander. Deshalb gibt es eine zweite Vorlagenmenge mit anderen Formulierungen (`--templates alt`), die erst geschrieben wurde, nachdem die Regeln feststanden. Die Ergebnisse stammen von einem Lauf je Startwert; Wiederholungsläufe mit dem Sprachmodell wurden nicht gemacht (dessen Antworten können zwischen Läufen abweichen).
+
+### Nur feste Regeln (ohne Sprachmodell), vollständig geschwärzte Angaben
+
+| Messung | Angaben | vollständig | 95 %-Intervall |
+|---|---|---|---|
+| Vor den Regeländerungen (Startwerte 1 bis 3) | 2 832 | etwa 28 bis 30 % je Startwert | (alle drei Startwerte ähnlich) |
+| Nach den Regeländerungen, Startwert 1 (Entwicklung) | 966 | 57,1 % | 54,0 bis 60,2 |
+| Nach den Regeländerungen, Startwerte 2 und 3 (nur gemessen) | 1 866 | 58,7 % | 56,5 bis 60,9 |
+| Andere Formulierungen (`alt`), Regeln eingefroren | 1 554 | 58,1 % | 55,6 bis 60,5 |
+
+Der Wert „vorher“ nutzte für „vollständig“ noch die strengere Grenze 100 %. Nach Art (Startwerte 2 und 3, nach den Änderungen): Bank 100 %, Datum 96 %, E-Mail 94 %, Telefon 94 %, Anschrift 86 %, Kfz-Kennzeichen 77 %, Nummern 75 %, **Personennamen 23 %**. Auf den anders formulierten Sätzen: Telefon 98 %, Datum 98 %, Bank 97 %, E-Mail 93 %, Nummern 88 %, Anschrift 86 %, **Kfz-Kennzeichen 2 %**, Personennamen 18 %. Die Kennzeichen werden nur nach einer Beschriftung („Kennzeichen“, „registration“) erkannt, die Formulierung „Mein Kfz, B-AB 1234,“ bleibt unerkannt. Namen in laufenden Sätzen erkennen die festen Regeln nur nach Anrede, Beschriftung oder Grußformel; der Rest ist Aufgabe des Sprachmodells.
+
+Nach Variante (Startwerte 1 bis 3, vollständig): Text-PDF und Scan liegen bei 56 bis 63 %, das simulierte Foto bei 48 bis 59 %. Deutsch und Englisch liegen nach den Regeländerungen nahe beieinander.
+
+### Mit Sprachmodell (Gemma 3 4B, Q4_K_M, lokaler llama-server, CPU)
+
+Aus Zeitgründen nur an den Text-PDFs einer Teilmenge:
+
+| Teilmenge | Angaben | nur Regeln | Regeln + Modell | Fehlalarme bei Ablenkern |
+|---|---|---|---|---|
+| Startwert 2, 12 Dokumente | 169 | 57,4 % | 95,3 % (90,9 bis 97,6) | 4 von 115 (3,5 %) |
+| `alt`, 24 Dokumente | 518 | etwa 60 % | 89,6 % (86,6 bis 91,9) | **47 von 280 (16,8 %)** |
+
+Der erste Modelllauf auf Startwert 2 hatte noch 18 von 115 Fehlalarme (Zeitangaben wie „Ende des Monats“, „Dienstagabend“, „14 days“ und Beträge mit £ oder $); `llm::plausible` verwirft solche Funde jetzt. Auf den anders formulierten Texten meldet das Modell dagegen Zugnummern („EC 1234“) und Bestellnummern („B-86961417“) als Kennung, das Filter dafür gibt es nicht, weil es sonst auf diese Ablenker zugeschnitten wäre. Kennzeichen erkennt auch das Modell kaum (8 %).
+
+### Grenzen dieser Messung
+
+- Alles ist synthetisch: ein Dokumenttyp (Brief und Notiz), acht Schriftarten, simulierte statt echter Scans, keine Handschrift, keine Stempel, keine Tabellen. Es sagt nichts über echte Fotos und über Formulare.
+- Die Satzvorlagen sind begrenzt. Die Zahlen auf den Startwerten 2 und 3 sind deshalb vermutlich zu gut, die Zahlen auf `alt` sind der ehrlichere Anhaltspunkt.
+- Das Sprachmodell wurde nur an 36 Dokumenten gemessen, einmal je Dokument.
+- Schräg liegende Zeilen werden mit achsenparallelen Rechtecken geschwärzt. Die Flächen ragen deshalb in Nachbarzeilen und Nachbarwörter: 5 bis 7 % der Tinte von normalem Text sind mitgeschwärzt (stärker bei Scan und Foto), und 2 bis 3 % der Ablenker (auf `alt` 5,5 %) werden miterfasst, meist Wörter direkt neben einer Fundstelle.
+- Vollständige Daten, die kein Geburtsdatum sind (Termine), werden immer geschwärzt (konservativ; in der Messung getrennt als „Daten, die keine Geburtsdaten sind“ gezählt und nicht als Fehlalarm).
+
+### Pixel-Leak-Test in der Testsuite
+
+`crates/obelus-core/tests/leak.rs` schwärzt synthetische Scanseiten (12 pt, 6 bis 7 pt, gedreht um +3 und −2 Grad mit Rauschen, am Seitenrand), rendert die Ausgabe und verlangt, dass jeder Tintenpixel jeder Angabe schwarz ist. Danach liest er die Ausgabe erneut per OCR und sucht nach den Lösungsstrings. Vor der Anpassung der Boxen schlug er an den letzten Zeichen einer E-Mail-Adresse, einer IBAN und eines Namens an; dasselbe Muster trat bei „Tel: 0151 9876543“ im eingebetteten Bild auf. Beim Messen auf dem Foto-Korpus fiel außerdem ein Absturz in der Sortierung der OCR-Boxen auf (die Vergleichsfunktion war keine Totalordnung), der behoben ist.
+
 ## Handschrift
 
 Auf 150 echten deutschen Handschriftzeilen sank der Zeichenfehler von 12 % auf 4 %, Umlaute und ß wurden statt zu 8 % zu 90 % richtig gelesen. Grund ist eine zweite Lesung mit einem kleinen Handschriftmodell (TrOCR, +63 MB) nur für unsichere Zeilen. Vorbehalt: Das Modell kennt diese Zeilen vermutlich aus dem Training. Unterschriften werden zu 100 % markiert, Fehlalarme auf Formularen halbierten sich (1,4 auf 0,7 je Seite). Quellen, Lizenzen, Kandidaten und Grenzen: [HANDSCHRIFT.md](HANDSCHRIFT.md).

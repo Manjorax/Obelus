@@ -272,16 +272,33 @@ fn ctc_decode(probs: &[f32], steps: usize, classes: usize, alphabet: &[String]) 
     (out, if n == 0 { 0.0 } else { score / n as f32 })
 }
 
+/// Typical distance between two decoded characters in CTC steps (median of the gaps), at least 2.
+fn char_pitch(chars: &[(String, usize)]) -> f32 {
+    let mut gaps: Vec<usize> = chars.windows(2).map(|w| w[1].1.saturating_sub(w[0].1)).filter(|g| *g > 0).collect();
+    if gaps.is_empty() {
+        return 3.0;
+    }
+    gaps.sort_unstable();
+    (gaps[gaps.len() / 2] as f32).max(2.0)
+}
+
 /// Teilt dekodierte Zeichen an Leerzeichen in Wörter mit Position innerhalb der Zeile (0..steps).
+///
+/// A CTC decoder reports a character at one step of its extent, not at its edges. The first and the last
+/// character of a line therefore get a reserve of about one character pitch on the open side, so that the
+/// last digit of a phone number is not cut off. Between words the midpoint to the neighbour is used, widened
+/// by a quarter pitch.
 fn words_from_chars(chars: &[(String, usize)], steps: usize) -> Vec<(String, f32, f32)> {
     let steps = steps as f32;
+    let pitch = char_pitch(chars);
     let mut words: Vec<(String, f32, f32)> = Vec::new();
     let mut current: Option<(String, f32, f32)> = None;
     for (i, (c, t)) in chars.iter().enumerate() {
         let t = *t as f32;
-        let prev = if i > 0 { chars[i - 1].1 as f32 } else { t - 1.0 };
-        let next = if i + 1 < chars.len() { chars[i + 1].1 as f32 } else { t + 1.0 };
-        let (from, to) = (((prev + t) / 2.0).max(0.0), ((t + next) / 2.0 + 0.5).min(steps));
+        let (first, last) = (i == 0, i + 1 == chars.len());
+        let prev = if first { t - pitch * 1.5 } else { chars[i - 1].1 as f32 };
+        let next = if last { t + pitch * 1.5 } else { chars[i + 1].1 as f32 };
+        let (from, to) = ((((prev + t) / 2.0) - 0.25 * pitch).max(0.0), (((t + next) / 2.0) + 0.5 + 0.25 * pitch).min(steps));
         if c.trim().is_empty() {
             if let Some(w) = current.take() {
                 words.push(w);
@@ -298,6 +315,30 @@ fn words_from_chars(chars: &[(String, usize)], steps: usize) -> Vec<(String, f32
     }
     words.extend(current);
     words
+}
+
+/// Reading order: top to bottom, within a line left to right. Lines are formed greedily from boxes sorted by their
+/// top edge; a box joins the current line if its vertical centre lies within half its height of the line's first box.
+/// (A comparator with a tolerance is not a total order and makes `sort_by` panic on some pages.)
+fn reading_order(mut boxes: Vec<PxBox>) -> Vec<PxBox> {
+    boxes.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.left.total_cmp(&b.left)));
+    let mut lines: Vec<Vec<PxBox>> = Vec::new();
+    for b in boxes {
+        let centre = (b.top + b.bottom) / 2.0;
+        let fits = |line: &Vec<PxBox>| {
+            let first = line[0];
+            let tol = (first.bottom - first.top).min(b.bottom - b.top) / 2.0;
+            (centre - (first.top + first.bottom) / 2.0).abs() < tol
+        };
+        match lines.last_mut().filter(|l| fits(l)) {
+            Some(line) => line.push(b),
+            None => lines.push(vec![b]),
+        }
+    }
+    lines.into_iter().flat_map(|mut line| {
+        line.sort_by(|a, b| a.left.total_cmp(&b.left));
+        line
+    }).collect()
 }
 
 impl Ocr {
@@ -436,10 +477,7 @@ impl Ocr {
         let mut engines = engines.lock().map_err(|_| Error::msg(tr("OCR ist nicht verfügbar.", "OCR is not available.")))?;
         let mut boxes = Self::detect(&mut engines, image)?;
         // Lesereihenfolge: von oben nach unten, bei gleicher Zeile von links nach rechts.
-        boxes.sort_by(|a, b| {
-            let tol = (a.bottom - a.top).min(b.bottom - b.top) / 2.0;
-            if (a.top - b.top).abs() < tol { a.left.total_cmp(&b.left) } else { a.top.total_cmp(&b.top) }
-        });
+        boxes = reading_order(boxes);
         let native_keys: Vec<(String, Rect)> = native
             .iter()
             .filter(|row| !row.is_empty())
@@ -544,6 +582,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reading_order_is_total_and_left_to_right_within_lines() {
+        let b = |l: f32, t: f32| PxBox::plain(l, t, l + 30.0, t + 10.0);
+        // Slightly staggered boxes of one line, then the next line; many boxes that chain by tolerance.
+        let mut boxes = vec![b(100.0, 2.0), b(0.0, 0.0), b(50.0, 4.0), b(0.0, 30.0), b(60.0, 31.0)];
+        let ordered = reading_order(boxes.clone());
+        let lefts: Vec<f32> = ordered.iter().map(|x| x.left).collect();
+        assert_eq!(lefts, vec![0.0, 50.0, 100.0, 0.0, 60.0]);
+        // Boxes whose tops drift by 3 px each, as on a tilted page, must not panic the sort.
+        boxes = (0..300).map(|i| b((i * 7 % 500) as f32, (i * 3) as f32)).collect();
+        assert_eq!(reading_order(boxes).len(), 300);
+    }
+
+    #[test]
     fn similar_readings_tolerate_checkbox_noise() {
         assert!(similar("yes", "oyes"));
         assert!(similar("modulanmichael", "modulanmichael"));
@@ -577,6 +628,18 @@ mod tests {
         assert_eq!(words[1].0, "cd");
         assert!(words[0].2 <= words[1].1 + 2.0, "Wörter überlappen stark: {words:?}");
         assert!(words[0].1 < 2.0 && words[1].2 > 14.0);
+    }
+
+    #[test]
+    fn last_character_gets_a_reserve_on_the_open_side() {
+        // Digits decoded at steps 10, 16, 22: the last peak may sit at the left edge of its glyph.
+        let chars: Vec<(String, usize)> = [("1", 10), ("2", 16), ("3", 22)].iter().map(|(c, t)| (c.to_string(), *t)).collect();
+        let words = words_from_chars(&chars, 80);
+        assert_eq!(words.len(), 1);
+        let (_, from, to) = words[0].clone();
+        assert!(to >= 22.0 + 6.0, "right end {to} leaves less than one pitch after the last peak");
+        assert!(from <= 10.0 - 3.0, "left end {from} leaves too little before the first peak");
+        assert!(to <= 80.0);
     }
 
     #[test]

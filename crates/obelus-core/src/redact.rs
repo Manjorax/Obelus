@@ -121,7 +121,27 @@ pub struct Outcome {
     pub areas: usize,
 }
 
+/// Minimum padding around a redaction box in pixels, and the padding relative to the box height (the font
+/// height). Horizontal padding is larger because OCR boxes are least reliable at the ends of a line.
 const PAD: f32 = 4.0;
+const PAD_X_RATIO: f32 = 0.25;
+const PAD_Y_RATIO: f32 = 0.15;
+
+/// True if at least a quarter of the word's area lies under the mask. A neighbouring word that the padding only
+/// grazes stays in the search layer; the layer is read from the redacted image anyway.
+fn mostly_covered(word: &Rect, mask: &Rect) -> bool {
+    let w = (word.right.min(mask.right) - word.left.max(mask.left)).max(0.0);
+    let h = (word.bottom.min(mask.bottom) - word.top.max(mask.top)).max(0.0);
+    let area = ((word.right - word.left) * (word.bottom - word.top)).max(f32::EPSILON);
+    w * h >= 0.25 * area
+}
+
+/// Pixel box of a mark with padding that grows with the text height.
+fn padded_box(mark: &Mark, scale: f32) -> (i64, i64, i64, i64) {
+    let height = (mark.bottom - mark.top).max(0.0) * scale;
+    let (px, py) = ((PAD).max(height * PAD_X_RATIO).ceil() as i64, (PAD).max(height * PAD_Y_RATIO).ceil() as i64);
+    ((mark.left * scale).floor() as i64 - px, (mark.top * scale).floor() as i64 - py, (mark.right * scale).ceil() as i64 + px, (mark.bottom * scale).ceil() as i64 + py)
+}
 
 /// Ausgabename. Standard neutral: `Obelus_geschwaerzt_001.pdf`, `…_002.pdf` usw. (der Originalname kann selbst
 /// vertrauliche Angaben enthalten). Mit `keep_name`: `name_geschwaerzt.pdf`, danach `name_geschwaerzt (2).pdf`.
@@ -314,8 +334,7 @@ pub fn export(
         let mut image = pages::render(&page, scale)?;
         let mut masks = Vec::new();
         for mark in marks.iter().filter(|m| m.page as usize == index) {
-            let (l, t) = ((mark.left * scale).floor() as i64 - PAD as i64, (mark.top * scale).floor() as i64 - PAD as i64);
-            let (r, b) = ((mark.right * scale).ceil() as i64 + PAD as i64, (mark.bottom * scale).ceil() as i64 + PAD as i64);
+            let (l, t, r, b) = padded_box(mark, scale);
             match options.mode {
                 Mode::Redact => paint::black_box(&mut image, l, t, r, b),
                 Mode::Pseudonymize => {
@@ -333,7 +352,7 @@ pub fn export(
             let full = Rect { left: 0.0, top: 0.0, right: width, bottom: height };
             for row in ocr.lines(&image, scale, &Vec::new())? {
                 // Wörter einer Zeile zu einem Stück verbinden, ohne Wörter unter Schwärzungen.
-                let words: Vec<&Segment> = row.iter().filter(|s| !masks.iter().any(|m| s.rect.intersects(m))).collect();
+                let words: Vec<&Segment> = row.iter().filter(|s| !masks.iter().any(|m| mostly_covered(&s.rect, m))).collect();
                 if words.is_empty() {
                     continue;
                 }
@@ -384,6 +403,33 @@ pub fn preview_data_url(pdfium: &Pdfium, source: &Path, page: usize, max_width_p
         .encode(&image.rgb, image.width as u16, image.height as u16, jpeg_encoder::ColorType::Rgb)
         .map_err(|e| Error::msg(format!("Vorschau nicht kodierbar: {e}")))?;
     Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
+}
+
+#[cfg(test)]
+mod pad_tests {
+    use super::*;
+
+    fn mark(l: f32, t: f32, r: f32, b: f32) -> Mark {
+        Mark { id: 1, page: 0, left: l, top: t, right: r, bottom: b, text: String::new(), kind: Kind::Telefon, key: String::new(), manual: false }
+    }
+
+    #[test]
+    fn padding_grows_with_text_height_and_has_a_floor() {
+        // 10 pt text at scale 3: 30 px high, so horizontal padding is above the 4 px floor.
+        let (l, t, r, b) = padded_box(&mark(100.0, 100.0, 200.0, 110.0), 3.0);
+        assert!(300 - l >= 8 && r - 600 >= 8, "horizontal padding {} / {}", 300 - l, r - 600);
+        assert!(300 - t >= 5 && b - 330 >= 5);
+        // Tiny text keeps the floor.
+        let (l, _, r, _) = padded_box(&mark(10.0, 10.0, 20.0, 12.0), 1.0);
+        assert!(10 - l >= 4 && r - 20 >= 4);
+    }
+
+    #[test]
+    fn grazed_neighbours_stay_in_the_search_layer() {
+        let mask = Rect { left: 0.0, top: 0.0, right: 50.0, bottom: 10.0 };
+        assert!(!mostly_covered(&Rect { left: 48.0, top: 0.0, right: 90.0, bottom: 10.0 }, &mask));
+        assert!(mostly_covered(&Rect { left: 10.0, top: 1.0, right: 40.0, bottom: 9.0 }, &mask));
+    }
 }
 
 #[cfg(test)]

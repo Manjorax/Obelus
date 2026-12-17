@@ -5,16 +5,31 @@ Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a C
 ## [Unreleased]
 
 ### Added
+- Pixel-Leak-Test in der Testsuite: Synthetische Scan-Seiten (12 pt, 6 bis 7 pt, gedreht, verrauscht, am Seitenrand) werden geschwärzt, die Ausgabe-PDF wird gerendert, jeder Tintenpixel jeder Angabe muss schwarz sein, und die Ausgabe wird erneut per OCR gelesen.
 - Jede Datei zeigt jetzt einen Warnhinweis, wenn man sich nicht blind auf „alles gefunden“ verlassen kann: Das Sprachmodell war bei einigen Textabschnitten nicht beteiligt (nur feste Regeln), Seiten ohne erkennbaren Text (Texterkennung unsicher) oder unsichere Stellen. Der Hinweis bleibt auch nach dem Speichern sichtbar.
-
-### Security
-- Jedes Release nennt jetzt die SHA-256-Prüfsumme des Installers in den Release-Notes und enthält einen GitHub-Herkunftsnachweis (Build-Attestation), prüfbar mit `gh attestation verify`. Das ist keine Code-Signatur.
-- Der Schlüssel, der den lokalen Sprachmodell-Server schützt, wird auf allen Plattformen aus der kryptografischen Zufallsquelle des Betriebssystems erzeugt. Unter Windows kam er bisher aus einem Ersatzverfahren auf Basis von Uhrzeit und Prozess-ID.
 
 ### Changed
 - Ergebnisdateien bekommen jetzt standardmäßig einen neutralen Namen (`Obelus_geschwaerzt_001.pdf`, `Obelus_pseudonymisiert_001.pdf`), weil schon der Originalname vertrauliche Angaben wie einen Namen oder eine Diagnose verraten kann. Eine neue Einstellung behält den Originalnamen; sie warnt in den Einstellungen und nach dem Speichern vor dem Risiko.
 - Dokumentation und Lizenzhinweise nennen nicht mehr die frühere OCR-Bibliothek (ocrs), sondern PaddleOCR, das Obelus tatsächlich verwendet.
 - Das Änderungsprotokoll ist zweisprachig: `CHANGELOG.md` (Englisch) und `CHANGELOG.de.md` (Deutsch). Die Release-Notes enthalten beide Sprachen, Englisch zuerst. „Was ist neu“ in der App zeigt die Notes in der Sprache der Oberfläche; ältere Releases ohne Sprachtrennung erscheinen unverändert.
+
+### Fixed
+- Schwärzungsboxen waren am Zeilenende zu knapp: In einem eingebetteten Bild konnte die letzte Ziffer von „Tel: 0151 9876543“ sichtbar bleiben. Die Boxen reservieren jetzt etwa eine Zeichenbreite am Anfang und Ende jeder OCR-Zeile, und der Rand um eine Schwärzung wächst mit der Schrifthöhe (mindestens 4 px).
+- Ein Absturz bei der Sortierung der erkannten Textzeilen auf manchen Seiten mit vielen schrägen Zeilen.
+
+### Added
+- Pixel-Leak-Test in der Testsuite: Synthetische Scan-Seiten (12 pt, 6 bis 7 pt, gedreht, verrauscht, am Seitenrand) werden geschwärzt, die Ausgabe-PDF wird gerendert, jeder Tintenpixel jeder Angabe muss schwarz sein, und die Ausgabe wird erneut per OCR gelesen.
+- Englisch und weitere Formate in den festen Regeln: britische und US-Anschriften mit Postleitzahl, Daten mit Monatsnamen („14 March 1985“, „March 14, 1985“), US-Social-Security- und britische National-Insurance-Nummern, Beschriftungen für NHS und Führerschein, nordamerikanische Telefonnummern, Kfz-Kennzeichen nach einer Beschriftung wie „Kennzeichen“ oder „registration“, englische Anreden („Ms Kowalczyk“) und der Name nach einer Grußformel („Kind regards“). IBAN, Telefonnummern, Daten und Anschriften, die in die nächste Zeile umbrechen, werden jetzt ganz erfasst.
+- Testkorpus mit freiem Fließtext (Deutsch und Englisch, Scanner- und Fotosimulation) und eine pixelbasierte Auswertung (`scripts/eval/make_corpus_free.py`, `eval_pixels`); Ergebnisse und Grenzen stehen in `docs/TESTS.md`.
+
+### Changed
+- Das Änderungsprotokoll ist zweisprachig: `CHANGELOG.md` (Englisch) und `CHANGELOG.de.md` (Deutsch). Die Release-Notes enthalten beide Sprachen, Englisch zuerst. „Was ist neu“ in der App zeigt die Notes in der Sprache der Oberfläche; ältere Releases ohne Sprachtrennung erscheinen unverändert.
+- Funde des Sprachmodells, die relative Zeitangaben („Ende des Monats“), englische Fristen („14 days“) oder Beträge mit Pfund- oder Dollarzeichen sind, werden verworfen.
+- Die README sagt ehrlich, wie gut englische Dokumente abgedeckt sind.
+
+### Security
+- Jedes Release nennt jetzt die SHA-256-Prüfsumme des Installers in den Release-Notes und enthält einen GitHub-Herkunftsnachweis (Build-Attestation), prüfbar mit `gh attestation verify`. Das ist keine Code-Signatur.
+- Der Schlüssel, der den lokalen Sprachmodell-Server schützt, wird auf allen Plattformen aus der kryptografischen Zufallsquelle des Betriebssystems erzeugt. Unter Windows kam er bisher aus einem Ersatzverfahren auf Basis von Uhrzeit und Prozess-ID.
 
 ## [0.1.9] - 2026-12-17
 
