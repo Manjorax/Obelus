@@ -61,6 +61,10 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
@@ -95,19 +99,32 @@ jobs:
           name: Obelus-Windows-x64
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
-      - name: Release veröffentlichen
+      - name: Installer und Prüfsumme vorbereiten
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release)
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $built = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
           $file = Join-Path $env:RUNNER_TEMP 'Obelus-Setup.exe'
           Copy-Item $built $file
           # Prüfsumme neben dem Installer: Die Update-Funktion der App vergleicht den Download damit.
           $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("$file.sha256", "$hash  Obelus-Setup.exe`n")
+          "OBELUS_SETUP_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Herkunftsnachweis (Build-Provenance) erzeugen
+        # Signiert über GitHub (Sigstore) und bindet den Installer an diesen Workflow-Lauf und Commit.
+        # Prüfen: gh attestation verify Obelus-Setup.exe -R Manjorax/Obelus
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release)
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ runner.temp }}/Obelus-Setup.exe
+      - name: Release veröffentlichen
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'Obelus-Setup.exe'
           $sumFile = "$file.sha256"
-          [System.IO.File]::WriteAllText($sumFile, "$hash  Obelus-Setup.exe`n")
           $tag = "v$env:OBELUS_VERSION"
           # Jede Version bekommt ein eigenes Release; vorhandene bleiben unverändert.
           # Release notes from CHANGELOG.md and CHANGELOG.de.md: new entries from [Unreleased] since the last release (English first, then German).

@@ -8,6 +8,7 @@ All notable changes to Obelus are documented here. The format follows [Keep a Ch
 - Every file now shows a warning when a reliable "everything found" cannot be assumed: the language model was not involved in some text sections (only the fixed rules applied), pages without recognizable text (text recognition uncertain), or uncertain spots. The warning stays visible after saving.
 
 ### Security
+- Each release now lists the installer's SHA-256 checksum in its notes and carries a GitHub build attestation (provenance), verifiable with `gh attestation verify`. This is not a code signature.
 - The key that protects the local language-model server is now generated with the operating system's cryptographic random source on all platforms. Previously Windows used a fallback derived from the clock and process id.
 
 ### Changed
