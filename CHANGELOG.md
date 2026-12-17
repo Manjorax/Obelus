@@ -8,6 +8,7 @@ All notable changes to Obelus are documented here. The format follows [Keep a Ch
 - The key that protects the local language-model server is now generated with the operating system's cryptographic random source on all platforms. Previously Windows used a fallback derived from the clock and process id.
 
 ### Changed
+- Result files now get a neutral name by default (`Obelus_geschwaerzt_001.pdf`, `Obelus_pseudonymisiert_001.pdf`), because the original file name can itself reveal confidential details such as a name or a diagnosis. A new setting keeps the original name; it warns about the risk in the settings and after saving.
 - Documentation and license notices no longer mention the earlier OCR library (ocrs); they now name PaddleOCR, which Obelus actually uses.
 - The changelog is now bilingual: `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German). Release notes contain both languages, English first. "What's new" in the app shows the notes in the interface language; older releases without a language split are shown unchanged.
 

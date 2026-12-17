@@ -41,6 +41,8 @@ struct Job {
     terms: Vec<String>,
     searchable: bool,
     mode: Mode,
+    #[serde(default)]
+    keep_name: bool,
     /// true: erst prüfen, dann speichern. false: direkt speichern.
     review: bool,
 }
@@ -299,7 +301,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
     let gemma = guarded("Sprachmodell starten", || runtime::start(&server, &model, &cancel))?;
 
     *shared.pseudonyms.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))? = Pseudonyms::default();
-    let options = Options { extra_terms: job.terms.clone(), searchable: job.searchable, mode: job.mode };
+    let options = Options { extra_terms: job.terms.clone(), searchable: job.searchable, mode: job.mode, keep_name: job.keep_name };
     for file in &job.files {
         cancel.check()?;
         let progress = &mut |stage: Stage, page: usize, total: usize| match stage {
@@ -410,6 +412,8 @@ struct ExportRequest {
     marks: Vec<Mark>,
     searchable: bool,
     mode: Mode,
+    #[serde(default)]
+    keep_name: bool,
 }
 
 #[derive(Serialize)]
@@ -428,7 +432,7 @@ async fn export_file(app: AppHandle, request: ExportRequest) -> Result<Exported,
         let o = guarded("Datei speichern", || {
             let ocr = ocr(&app, &shared)?;
             let pdfium = pdfium(&app)?;
-            let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode };
+            let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode, keep_name: request.keep_name };
             let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?;
             redact::export(pdfium, &ocr, Path::new(&request.path), &out_dir, &request.marks, &options, &mut pseudonyms, &Cancel::default(), &mut |_, _, _| {})
         })

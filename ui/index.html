@@ -121,7 +121,7 @@
           <input id="out-dir" type="text" autocomplete="off" spellcheck="false">
           <button class="ghost" id="pick-out" type="button" data-i18n="set.change">Ändern</button>
         </div>
-        <p class="hint" data-i18n="set.outdir.hint">Die Originale bleiben unverändert. Neue Dateien enden auf „_geschwaerzt“.</p>
+        <p class="hint" data-i18n="set.outdir.hint">Die Originale bleiben unverändert. Neue Dateien heißen neutral, zum Beispiel „Obelus_geschwaerzt_001.pdf“.</p>
       </div>
 
       <div class="field">
@@ -137,6 +137,9 @@
 
       <label class="choice single"><input type="checkbox" id="pseudonymize">
         <span><b data-i18n="set.pseudo">Platzhalter statt schwarzer Flächen</b><small data-i18n="set.pseudo.hint">Gleiche Angaben bekommen überall denselben Platzhalter, zum Beispiel „Person 1“. So bleibt der Text nachvollziehbar.</small></span></label>
+
+      <label class="choice single"><input type="checkbox" id="keep-name">
+        <span><b data-i18n="set.keepname">Originalnamen im Dateinamen behalten</b><small data-i18n="set.keepname.hint">Aus: Neue Dateien heißen neutral, zum Beispiel „Obelus_geschwaerzt_001.pdf“. An: Der Name der Originaldatei bleibt im Dateinamen. Achtung: Der Dateiname kann selbst vertrauliche Angaben verraten, etwa einen Namen oder eine Diagnose.</small></span></label>
 
       <label class="choice single"><input type="checkbox" id="review-first" checked>
         <span><b data-i18n="set.review">Vor dem Speichern prüfen</b><small data-i18n="set.review.hint">Sie sehen alle Stellen, können Treffer entfernen und weitere ergänzen.</small></span></label>

@@ -29,6 +29,8 @@ pub struct Options {
     pub extra_terms: Vec<String>,
     pub searchable: bool,
     pub mode: Mode,
+    /// false (Standard): neutraler Ausgabename ohne den Originalnamen. true: Originalname plus Zusatz.
+    pub keep_name: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -90,12 +92,22 @@ pub struct Outcome {
 
 const PAD: f32 = 4.0;
 
-/// Freier Ausgabename: `name_geschwaerzt.pdf`, danach `name_geschwaerzt (2).pdf` usw. Legt die Datei an.
-fn reserve_target(dir: &Path, source: &Path, suffix_word: &str) -> Result<PathBuf> {
-    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "datei".into());
-    for n in 1..=10_000 {
+/// Ausgabename. Standard neutral: `Obelus_geschwaerzt_001.pdf`, `…_002.pdf` usw. (der Originalname kann selbst
+/// vertrauliche Angaben enthalten). Mit `keep_name`: `name_geschwaerzt.pdf`, danach `name_geschwaerzt (2).pdf`.
+/// Legt die Datei an, damit kein anderer Lauf denselben Namen bekommt.
+fn candidate_name(source: &Path, suffix_word: &str, keep_name: bool, n: u32) -> String {
+    if keep_name {
+        let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "datei".into());
         let suffix = if n == 1 { String::new() } else { format!(" ({n})") };
-        let candidate = dir.join(format!("{stem}_{suffix_word}{suffix}.pdf"));
+        format!("{stem}_{suffix_word}{suffix}.pdf")
+    } else {
+        format!("Obelus_{suffix_word}_{n:03}.pdf")
+    }
+}
+
+fn reserve_target(dir: &Path, source: &Path, suffix_word: &str, keep_name: bool) -> Result<PathBuf> {
+    for n in 1..=10_000 {
+        let candidate = dir.join(candidate_name(source, suffix_word, keep_name, n));
         match OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(_) => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -306,7 +318,7 @@ pub fn export(
     pdf.finish()?;
     cancel.check()?;
     let word = if options.mode == Mode::Pseudonymize { "pseudonymisiert" } else { "geschwaerzt" };
-    let target = reserve_target(dir, source, word)?;
+    let target = reserve_target(dir, source, word, options.keep_name)?;
     if let Err(e) = temp.persist(&target) {
         let _ = fs::remove_file(&target);
         return Err(Error::msg(format!("Ausgabe nicht speicherbar: {e}")));
@@ -345,6 +357,24 @@ pub fn preview_data_url(pdfium: &Pdfium, source: &Path, page: usize, max_width_p
 #[cfg(test)]
 mod flag_tests {
     use super::*;
+
+    #[test]
+    fn output_name_is_neutral_by_default_and_never_reuses_a_name() {
+        let src = Path::new("/x/Hans-Peter_Mueller_Diagnose.pdf");
+        assert_eq!(candidate_name(src, "geschwaerzt", false, 1), "Obelus_geschwaerzt_001.pdf");
+        assert_eq!(candidate_name(src, "pseudonymisiert", false, 12), "Obelus_pseudonymisiert_012.pdf");
+        assert_eq!(candidate_name(src, "geschwaerzt", true, 2), "Hans-Peter_Mueller_Diagnose_geschwaerzt (2).pdf");
+        let dir = tempfile::tempdir().unwrap();
+        let a = reserve_target(dir.path(), src, "geschwaerzt", false).unwrap();
+        let b = reserve_target(dir.path(), src, "geschwaerzt", false).unwrap();
+        assert_ne!(a, b);
+        for p in [&a, &b] {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(!name.contains("Mueller") && !name.contains("Diagnose"), "{name}");
+        }
+        let kept = reserve_target(dir.path(), src, "geschwaerzt", true).unwrap();
+        assert!(kept.file_name().unwrap().to_string_lossy().starts_with("Hans-Peter_Mueller"));
+    }
 
     fn rect(l: f32, t: f32, r: f32, b: f32) -> Rect {
         Rect { left: l, top: t, right: r, bottom: b }

@@ -56,7 +56,7 @@ _Vorschau der Oberfläche mit erfundenen Beispieldaten._
 - **Dauerhafte Schwärzung:** Die Ausgabe enthält nur neu erzeugte Seitenbilder. Der geschwärzte Inhalt ist nicht mehr im PDF enthalten.
 - **Lokal zuerst:** Nach dem einmaligen Modell-Download arbeitet Obelus offline.
 - **Deutsch und Englisch:** Die Oberfläche folgt der Systemsprache und lässt sich in den Einstellungen umstellen. Die Erkennungsregeln sind auf deutsche Dokumente abgestimmt. Englische Dokumente sind noch nicht gemessen (siehe [Grenzen](#grenzen-und-verantwortung)).
-- **Originale bleiben unverändert:** Ergebnisse landen als `*_geschwaerzt.pdf` in einem eigenen Ausgabeordner.
+- **Originale bleiben unverändert:** Ergebnisse landen in einem eigenen Ausgabeordner mit neutralem Namen wie `Obelus_geschwaerzt_001.pdf`, weil schon der Originalname vertrauliche Angaben verraten kann. Eine Einstellung behält stattdessen den Originalnamen.
 
 ## Installation
 

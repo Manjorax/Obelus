@@ -56,7 +56,7 @@ _Interface preview with invented sample data._
 - **Permanent redaction:** the output contains only newly rendered page images. The redacted content is no longer in the PDF.
 - **Local first:** after the one-time model download, Obelus works offline.
 - **German and English:** the interface follows the system language and can be switched in the settings (German, English or system). The detection rules are tuned for German documents. English documents have not been measured yet (see [limits](#limits-and-responsibility)).
-- **Originals stay unchanged:** results are saved as `*_geschwaerzt.pdf` in a separate output folder.
+- **Originals stay unchanged:** results are saved in a separate output folder with a neutral name such as `Obelus_geschwaerzt_001.pdf`, because the original file name can itself reveal confidential details. A setting keeps the original name instead.
 
 ## Installation
 
