@@ -551,7 +551,9 @@ mod tests {
             .collect();
         let start = std::time::Instant::now();
         let _ = find_hits(&lines, &mut |_| Ok(vec![]), &[], &Cancel::default()).unwrap();
-        assert!(start.elapsed().as_secs() < 30, "Regeln zu langsam: {:?}", start.elapsed());
+        // Der Fehler, den der Test verhindern soll, brauchte Minuten. Im Debug-Build auf dem CI-Rechner dauert der Lauf
+        // bereits 25 bis 31 s, eine Grenze von 30 s war daher unzuverlässig.
+        assert!(start.elapsed().as_secs() < 90, "Regeln zu langsam: {:?}", start.elapsed());
     }
 
     #[test]
