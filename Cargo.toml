@@ -6,5 +6,6 @@ members = ["crates/schwest-core", "src-tauri"]
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
+# unwind: Abstürze in Bibliotheken werden abgefangen und im Protokoll festgehalten, statt die App still zu beenden.
+panic = "unwind"
 strip = true

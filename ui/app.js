@@ -206,6 +206,7 @@ function summaryText(e, tail) {
 
 // ---- Bedienung ----
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (error) { say(String(error)); } };
+$("open-log").addEventListener("click", guard(async () => call("open_log")));
 $("pick-files").addEventListener("click", guard(async () => add(await call("pick_pdfs"))));
 $("pick-folder").addEventListener("click", guard(async () => add(await call("pick_folder_pdfs"))));
 $("clear").addEventListener("click", () => { files.clear(); els.notice.hidden = true; say("Bereit."); render(); });

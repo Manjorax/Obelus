@@ -46,6 +46,7 @@ const mock = {
   inspect_paths: async () => sample,
   pick_output_dir: async () => "C:\\Users\\Sie\\Dokumente\\Geschwärzt",
   open_path: async () => {},
+  open_log: async () => {},
   model_status: async () => ({ present: false, needs_terms: !mockTerms, terms_url: "https://ai.google.dev/gemma/terms" }),
   accept_model_terms: async () => { mockTerms = true; },
   cancel_job: async () => { cancelled = true; },

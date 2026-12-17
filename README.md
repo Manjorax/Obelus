@@ -93,3 +93,7 @@ Schwest lädt beim ersten Start das Sprachmodell Gemma 3 herunter. Dafür gelten
 ## Technik
 
 Schwest ist in Rust geschrieben (Tauri 2, PDFium, ocrs, mitgeliefertes llama.cpp mit Gemma 3) und ohne Ollama oder eigenen Endpunkt sofort einsatzbereit. Begründung und offene Punkte stehen in [docs/TECHSTACK.md](docs/TECHSTACK.md).
+
+## Bei Problemen
+
+Schwest schreibt ein Protokoll mit Programmschritten und Fehlern, aber ohne Dateinamen oder Inhalte, nach `%LOCALAPPDATA%\Schwest\Protokoll\schwest.log`. In der App öffnet **Protokoll öffnen** den Ordner. Bei einem Absturz ohne Meldung hilft zusätzlich die Windows-Ereignisanzeige (Windows-Protokolle, Anwendung, Quelle „Application Error“) mit dem fehlerhaften Modul und dem Ausnahmecode.

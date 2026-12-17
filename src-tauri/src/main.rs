@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -50,6 +52,55 @@ struct Review {
     attention: Vec<Attention>,
     unmatched: usize,
     blank_pages: usize,
+}
+
+/// Protokolldatei `%LOCALAPPDATA%\Schwest\Protokoll\schwest.log`. Enthält nur Programmschritte und
+/// Fehlermeldungen, keine Dateinamen, Pfade der Nutzerdateien oder Inhalte.
+fn log_dir() -> PathBuf {
+    runtime::model_directory().parent().map(|p| p.join("Protokoll")).unwrap_or_else(|| std::env::temp_dir().join("Schwest"))
+}
+
+fn log(line: &str) {
+    let dir = log_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join("schwest.log");
+    // Bei über 512 KB wird die alte Datei ersetzt, damit das Protokoll klein bleibt.
+    if file.metadata().map(|m| m.len() > 512 * 1024).unwrap_or(false) {
+        let _ = std::fs::rename(&file, dir.join("schwest.alt.log"));
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(f, "[{secs}] {line}");
+    }
+}
+
+/// Textform eines abgefangenen Absturzes.
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_else(|| "unbekannter Fehler".into())
+}
+
+/// Führt Arbeit aus, die abstürzen könnte (Texterkennung, PDF-Bibliothek), und macht aus einem Absturz eine Fehlermeldung.
+fn guarded<T>(step: &str, work: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    log(&format!("Schritt: {step}"));
+    match catch_unwind(AssertUnwindSafe(work)) {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => {
+            log(&format!("Fehler bei „{step}“: {e}"));
+            Err(e)
+        }
+        Err(p) => {
+            let text = panic_text(p.as_ref());
+            log(&format!("Absturz bei „{step}“: {text}"));
+            Err(Error::msg(format!("Unerwarteter Fehler bei „{step}“: {text}. Details stehen im Protokoll (Schwest → „Protokoll öffnen“).")))
+        }
+    }
+}
+
+#[tauri::command]
+fn open_log() -> Result<(), String> {
+    let dir = log_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    open_path(dir.to_string_lossy().into_owned())
 }
 
 fn resources(app: &AppHandle) -> PathBuf {
@@ -173,15 +224,17 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
     let status = |text: String| emit(app, json!({"kind": "status", "text": text}));
 
     status("Texterkennung wird geladen …".into());
-    let ocr = ocr(app, shared)?;
-    let pdfium = pdfium(app)?;
+    let ocr = guarded("Texterkennung laden", || ocr(app, shared))?;
+    let pdfium = guarded("PDF-Bibliothek laden", || pdfium(app))?;
     runtime::require_terms(&runtime::model_directory())?;
-    let model = runtime::ensure_model(&runtime::model_directory(), runtime::MODEL_URL, runtime::MODEL_SIZE, runtime::MODEL_SHA256, &cancel, &mut |p| {
-        status(format!("Sprachmodell wird einmalig heruntergeladen · {p} %"))
+    let model = guarded("Sprachmodell prüfen oder laden", || {
+        runtime::ensure_model(&runtime::model_directory(), runtime::MODEL_URL, runtime::MODEL_SIZE, runtime::MODEL_SHA256, &cancel, &mut |p| {
+            status(format!("Sprachmodell wird einmalig heruntergeladen · {p} %"))
+        })
     })?;
     status("Erkennung wird gestartet …".into());
     let server = res.join("llama_runtime").join(if cfg!(windows) { "llama-server.exe" } else { "llama-server" });
-    let gemma = runtime::start(&server, &model, &cancel)?;
+    let gemma = guarded("Sprachmodell starten", || runtime::start(&server, &model, &cancel))?;
 
     *shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))? = Pseudonyms::default();
     let options = Options { extra_terms: job.terms.clone(), searchable: job.searchable, mode: job.mode };
@@ -192,7 +245,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
             Stage::Write => emit(app, json!({"kind": "writing", "path": file, "page": page, "total": total})),
             Stage::Searchable => status(format!("Seite {page} von {total} wird durchsuchbar gemacht …")),
         };
-        let analysis = match redact::analyze(pdfium, &ocr, &gemma.endpoint, Path::new(file), &job.terms, &cancel, progress) {
+        let analysis = match guarded("Datei analysieren", || redact::analyze(pdfium, &ocr, &gemma.endpoint, Path::new(file), &job.terms, &cancel, progress)) {
             Ok(a) => a,
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(e) => {
@@ -210,7 +263,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
         }
         let exported = {
             let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))?;
-            redact::export(pdfium, &ocr, Path::new(file), &out_dir, &analysis.marks, &options, &mut pseudonyms, &cancel, progress)
+            guarded("Datei schreiben", || redact::export(pdfium, &ocr, Path::new(file), &out_dir, &analysis.marks, &options, &mut pseudonyms, &cancel, progress))
         };
         match exported {
             Ok(o) => {
@@ -239,7 +292,16 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
     state.cancel.reset();
     std::thread::spawn(move || {
         let shared = app.state::<Shared>();
-        match run_job(&app, &shared, job) {
+        log("Auftrag gestartet");
+        let result = catch_unwind(AssertUnwindSafe(|| run_job(&app, &shared, job))).unwrap_or_else(|p| {
+            let text = panic_text(p.as_ref());
+            log(&format!("Absturz im Auftrag: {text}"));
+            Err(Error::msg(format!("Unerwarteter Fehler: {text}. Details stehen im Protokoll.")))
+        });
+        if let Err(e) = &result {
+            log(&format!("Auftrag beendet mit Fehler: {e}"));
+        }
+        match result {
             Ok(()) => emit(&app, json!({"kind": "done"})),
             Err(Error::Cancelled) => emit(&app, json!({"kind": "cancelled"})),
             Err(e) => emit(&app, json!({"kind": "blocked", "message": e.to_string()})),
@@ -261,8 +323,11 @@ fn get_review(state: State<Shared>, path: String) -> Result<Review, String> {
 #[tauri::command]
 async fn preview_page(app: AppHandle, path: String, page: usize, width: u32) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let pdfium = pdfium(&app).map_err(|e| e.to_string())?;
-        redact::preview_data_url(pdfium, Path::new(&path), page, width.clamp(300, 1800)).map_err(|e| e.to_string())
+        guarded("Vorschau", || {
+            let pdfium = pdfium(&app)?;
+            redact::preview_data_url(pdfium, Path::new(&path), page, width.clamp(300, 1800))
+        })
+        .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -298,12 +363,14 @@ async fn export_file(app: AppHandle, request: ExportRequest) -> Result<Exported,
         let shared = app.state::<Shared>();
         let out_dir = PathBuf::from(&request.out_dir);
         std::fs::create_dir_all(&out_dir).map_err(|e| format!("Der Speicherort ist nicht nutzbar: {e}"))?;
-        let ocr = ocr(&app, &shared).map_err(|e| e.to_string())?;
-        let pdfium = pdfium(&app).map_err(|e| e.to_string())?;
-        let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode };
-        let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| "Interner Fehler.".to_string())?;
-        let o = redact::export(pdfium, &ocr, Path::new(&request.path), &out_dir, &request.marks, &options, &mut pseudonyms, &Cancel::default(), &mut |_, _, _| {})
-            .map_err(|e| e.to_string())?;
+        let o = guarded("Datei speichern", || {
+            let ocr = ocr(&app, &shared)?;
+            let pdfium = pdfium(&app)?;
+            let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode };
+            let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))?;
+            redact::export(pdfium, &ocr, Path::new(&request.path), &out_dir, &request.marks, &options, &mut pseudonyms, &Cancel::default(), &mut |_, _, _| {})
+        })
+        .map_err(|e| e.to_string())?;
         Ok(Exported { output: o.output.to_string_lossy().into_owned(), areas: o.areas })
     })
     .await
@@ -311,13 +378,21 @@ async fn export_file(app: AppHandle, request: ExportRequest) -> Result<Exported,
 }
 
 fn main() {
+    // Jeder Absturz, auch in Hintergrundthreads, landet mit Ort und Aufrufliste im Protokoll.
+    std::panic::set_hook(Box::new(|info| {
+        log(&format!("PANIK: {info}\n{}", std::backtrace::Backtrace::force_capture()));
+    }));
+    log(&format!("Start, Version {}, {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job,
+            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job, open_log,
             get_review, preview_page, search_marks, export_file
         ])
         .run(tauri::generate_context!())
-        .expect("Schwest konnte nicht gestartet werden");
+        .unwrap_or_else(|e| {
+            log(&format!("Start fehlgeschlagen: {e}"));
+            std::process::exit(1);
+        });
 }
