@@ -18,13 +18,13 @@
 
 </div>
 
-<!-- TODO: Demo-Animation docs/screenshots/demo.gif (ca. 900 px breit, unter 5 MB) -->
+![Obelus in action: drop PDFs, review the findings, save](docs/screenshots/en/demo.gif)
 
-![Obelus start screen](docs/screenshots/start.png)
+| Start | Review | Result |
+|---|---|---|
+| ![Obelus start screen](docs/screenshots/en/start.png) | ![Review view with findings, handwriting and a signature marked](docs/screenshots/en/review.png) | ![Result list after redaction](docs/screenshots/en/result.png) |
 
-_Preview of the interface with sample data._
-
-<!-- TODO: Screenshot der Prüfansicht docs/screenshots/pruefansicht.png -->
+_Interface preview with invented sample data._
 
 ## Why Obelus?
 
