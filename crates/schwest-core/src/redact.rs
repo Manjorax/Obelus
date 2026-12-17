@@ -1,5 +1,6 @@
 //! Ablauf je PDF in zwei Schritten: erst analysieren (Stellen finden, prüfen lassen), dann ausgeben.
 use crate::geom::{Lines, Rect, Segment};
+use crate::lang::tr;
 use crate::llm::{Detector, Finding};
 use crate::marks::{normalize, Kind, Mark, Pseudonyms};
 use crate::ocr::{FlagKind, Ocr};
@@ -101,7 +102,7 @@ fn reserve_target(dir: &Path, source: &Path, suffix_word: &str) -> Result<PathBu
             Err(e) => return Err(e.into()),
         }
     }
-    Err(Error::msg("Für die Ausgabe konnte kein freier Dateiname vergeben werden."))
+    Err(Error::msg(tr("Für die Ausgabe konnte kein freier Dateiname vergeben werden.", "No free file name could be assigned for the output.")))
 }
 
 /// Seiten erkennen, Stellen suchen. Schreibt nichts auf die Platte.
@@ -117,7 +118,7 @@ pub fn analyze(
     let document = pages::open(pdfium, source)?;
     let total = document.pages().len() as usize;
     if total == 0 {
-        return Err(Error::msg("Die PDF enthält keine Seiten."));
+        return Err(Error::msg(tr("Die PDF enthält keine Seiten.", "The PDF contains no pages.")));
     }
     let mut detect = |text: &str| -> Result<Vec<Finding>> { detector.detect(text) };
     let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, blank_pages: 0 };
@@ -128,7 +129,7 @@ pub fn analyze(
         progress(Stage::Detect, index + 1, total);
         let (width, height) = (page.width().value, page.height().value);
         if width.min(height) <= 0.0 {
-            return Err(Error::msg("Die PDF enthält eine Seite ohne gültige Größe."));
+            return Err(Error::msg(tr("Die PDF enthält eine Seite ohne gültige Größe.", "The PDF contains a page without a valid size.")));
         }
         analysis.pages.push(PageInfo { width, height });
         let scale = pages::scale_for(width, height);
@@ -172,7 +173,7 @@ pub fn analyze(
     // Nur wenn das Modell überhaupt nichts geliefert hat, ist das ein Fehler. Sonst gelten für einzelne Blöcke die festen Regeln.
     if model_blocks > 0 && analysis.model_failed == model_blocks {
         let why = model_error.unwrap_or_default();
-        return Err(Error::msg(format!("Das Sprachmodell hat für kein Stück des Dokuments eine brauchbare Antwort geliefert. {why}").trim().to_string()));
+        return Err(Error::msg(format!("{} {why}", tr("Das Sprachmodell hat für kein Stück des Dokuments eine brauchbare Antwort geliefert.", "The language model returned no usable answer for any part of the document.")).trim().to_string()));
     }
     Ok(analysis)
 }
@@ -257,7 +258,7 @@ pub fn export(
     let document = pages::open(pdfium, source)?;
     let total = document.pages().len() as usize;
     if total == 0 {
-        return Err(Error::msg("Die PDF enthält keine Seiten."));
+        return Err(Error::msg(tr("Die PDF enthält keine Seiten.", "The PDF contains no pages.")));
     }
     let temp = tempfile::Builder::new().suffix(".part").tempfile_in(dir)?;
     let mut pdf = ImagePdf::new(BufWriter::new(File::create(temp.path())?))?;

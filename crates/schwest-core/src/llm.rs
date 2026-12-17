@@ -1,5 +1,6 @@
 //! Anbindung des lokalen llama.cpp-Servers (OpenAI-kompatible Chat-Schnittstelle auf 127.0.0.1).
 use crate::marks::Kind;
+use crate::lang::tr;
 use crate::{Error, Result};
 use serde_json::{json, Value};
 use std::io::Read;
@@ -112,10 +113,10 @@ impl OpenAiEndpoint {
         let ok_scheme = url.starts_with("http://") || url.starts_with("https://");
         let authority = url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("");
         if !ok_scheme || authority.is_empty() || authority.contains('@') || url.contains('#') || model.is_empty() {
-            return Err(Error::msg("Gib eine HTTP(S)-Adresse ohne Zugangsdaten und einen Modellnamen an."));
+            return Err(Error::msg(tr("Gib eine HTTP(S)-Adresse ohne Zugangsdaten und einen Modellnamen an.", "Provide an HTTP(S) address without credentials and a model name.")));
         }
         if key.contains(['\r', '\n']) {
-            return Err(Error::msg("Der Zugangsschlüssel enthält einen Zeilenumbruch."));
+            return Err(Error::msg(tr("Der Zugangsschlüssel enthält einen Zeilenumbruch.", "The access key contains a line break.")));
         }
         let mut base = url.trim_end_matches('/').to_string();
         if !base.ends_with("/chat/completions") {
@@ -156,7 +157,7 @@ impl OpenAiEndpoint {
 }
 
 fn bad_reply() -> Error {
-    Error::msg("Das Modell hat keine gültige Liste mit Fundstellen geliefert.")
+    Error::msg(tr("Das Modell hat keine gültige Liste mit Fundstellen geliefert.", "The model did not return a valid list of findings."))
 }
 
 fn finding_from(v: &Value) -> Result<Finding> {
@@ -225,7 +226,7 @@ pub fn parse_reply_partial(data: &Value) -> Result<(Vec<Finding>, bool)> {
 pub fn parse_reply(data: &Value) -> Result<Vec<Finding>> {
     match parse_reply_partial(data)? {
         (items, false) => Ok(items),
-        _ => Err(Error::msg("Das Modell hat keine vollständige Antwort geliefert.")),
+        _ => Err(Error::msg(tr("Das Modell hat keine vollständige Antwort geliefert.", "The model did not return a complete answer."))),
     }
 }
 
@@ -255,22 +256,22 @@ impl OpenAiEndpoint {
         let response = match request.send_json(self.request_body(text)) {
             Ok(r) => r,
             Err(ureq::Error::Status(code, _)) if code == 400 || code == 413 || code == 500 || code == 503 => {
-                return Attempt::TooBig(vec![], Error::msg(format!("Das Modell meldet HTTP {code}.")))
+                return Attempt::TooBig(vec![], Error::msg(format!("{} {code}.", tr("Das Modell meldet HTTP", "The model reports HTTP"))))
             }
-            Err(ureq::Error::Status(code, _)) => return Attempt::Fatal(Error::msg(format!("Das Modell meldet HTTP {code}."))),
-            Err(_) => return Attempt::Fatal(Error::msg(format!("Das Modell unter {} antwortet nicht.", self.base))),
+            Err(ureq::Error::Status(code, _)) => return Attempt::Fatal(Error::msg(format!("{} {code}.", tr("Das Modell meldet HTTP", "The model reports HTTP")))),
+            Err(_) => return Attempt::Fatal(Error::msg(if crate::lang::is_english() { format!("The model at {} does not respond.", self.base) } else { format!("Das Modell unter {} antwortet nicht.", self.base) })),
         };
         let mut raw = Vec::new();
         if let Err(e) = response.into_reader().take(2_000_001).read_to_end(&mut raw) {
             return Attempt::Fatal(e.into());
         }
         if raw.len() > 2_000_000 {
-            return Attempt::Fatal(Error::msg("Die Antwort des Modells ist zu groß."));
+            return Attempt::Fatal(Error::msg(tr("Die Antwort des Modells ist zu groß.", "The model's answer is too large.")));
         }
-        let Ok(data) = serde_json::from_slice::<Value>(&raw) else { return Attempt::Fatal(Error::msg("Die Antwort des Modells ist kein JSON.")) };
+        let Ok(data) = serde_json::from_slice::<Value>(&raw) else { return Attempt::Fatal(Error::msg(tr("Die Antwort des Modells ist kein JSON.", "The model's answer is not JSON."))) };
         match parse_reply_partial(&data) {
             Ok((items, false)) => Attempt::Done(items),
-            Ok((items, true)) => Attempt::TooBig(items, Error::msg("Das Modell hat keine vollständige Antwort geliefert.")),
+            Ok((items, true)) => Attempt::TooBig(items, Error::msg(tr("Das Modell hat keine vollständige Antwort geliefert.", "The model did not return a complete answer."))),
             // Unlesbare Antwort: noch einmal mit kleinerem Stück versuchen.
             Err(e) => Attempt::TooBig(vec![], e),
         }

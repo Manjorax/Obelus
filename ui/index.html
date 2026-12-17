@@ -4,40 +4,40 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost">
-  <title>Schwest · PDFs schwärzen</title>
+  <title data-i18n="doc.title">Schwest · PDFs schwärzen</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <a class="skip" href="#hauptbereich">Zum Hauptbereich springen</a>
+  <a class="skip" href="#hauptbereich" data-i18n="skip">Zum Hauptbereich springen</a>
 
   <header class="top">
     <h1 class="wordmark">Schwest</h1>
-    <p class="tagline">Vertrauliches in PDFs dauerhaft schwärzen. Alles bleibt auf diesem Computer.</p>
-    <button class="ghost" id="open-settings" type="button" aria-haspopup="dialog">Einstellungen</button>
+    <p class="tagline" data-i18n="tagline">Vertrauliches in PDFs dauerhaft schwärzen. Alles bleibt auf diesem Computer.</p>
+    <button class="ghost" id="open-settings" type="button" aria-haspopup="dialog" data-i18n="settings.open">Einstellungen</button>
   </header>
 
   <main id="hauptbereich">
     <section class="drop" id="drop" aria-labelledby="drop-title">
-      <div class="sample" role="img" aria-label="Beispiel: Name, Geburtsdatum und E-Mail-Adresse werden geschwärzt">
-        <span class="ln l1"><i>Antragsteller:</i> <b class="hit" data-t="Maria Mustermann"></b></span>
-        <span class="ln l2">Geboren am <b class="hit" data-t="12.03.1984"></b> in Leipzig</span>
-        <span class="ln l3">Kontakt <b class="hit" data-t="maria@beispiel.de"></b></span>
-        <span class="ln l4">Der Antrag wurde fristgerecht eingereicht.</span>
+      <div class="sample" role="img" aria-label="Beispiel: Name, Geburtsdatum und E-Mail-Adresse werden geschwärzt" data-i18n-attr="aria-label:sample.aria">
+        <span class="ln l1"><i data-i18n="sample.l1">Antragsteller:</i> <b class="hit" data-t="Maria Mustermann"></b></span>
+        <span class="ln l2"><span data-i18n="sample.l2">Geboren am</span> <b class="hit" data-t="12.03.1984"></b> <span data-i18n="sample.l2b">in Leipzig</span></span>
+        <span class="ln l3"><span data-i18n="sample.l3">Kontakt</span> <b class="hit" data-t="maria@beispiel.de"></b></span>
+        <span class="ln l4" data-i18n="sample.l4">Der Antrag wurde fristgerecht eingereicht.</span>
       </div>
       <div class="drop-copy">
-        <h2 id="drop-title">PDFs hierher ziehen</h2>
-        <p>oder auswählen. Scans funktionieren auch.</p>
+        <h2 id="drop-title" data-i18n="drop.title">PDFs hierher ziehen</h2>
+        <p data-i18n="drop.sub">oder auswählen. Scans funktionieren auch.</p>
         <div class="row">
-          <button class="primary" id="pick-files" type="button">PDFs auswählen</button>
-          <button class="ghost" id="pick-folder" type="button">Ganzen Ordner auswählen</button>
+          <button class="primary" id="pick-files" type="button" data-i18n="pick.files">PDFs auswählen</button>
+          <button class="ghost" id="pick-folder" type="button" data-i18n="pick.folder">Ganzen Ordner auswählen</button>
         </div>
       </div>
     </section>
 
     <section id="list-section" hidden aria-labelledby="list-title">
       <div class="list-head">
-        <h2 id="list-title">Ihre Dateien <span id="count" class="muted"></span></h2>
-        <button class="link" id="clear" type="button">Liste leeren</button>
+        <h2 id="list-title"><span data-i18n="list.title">Ihre Dateien</span> <span id="count" class="muted"></span></h2>
+        <button class="link" id="clear" type="button" data-i18n="list.clear">Liste leeren</button>
       </div>
       <ul id="files" class="files"></ul>
     </section>
@@ -47,41 +47,41 @@
 
   <footer class="bar" id="bar" hidden>
     <div class="bar-info">
-      <p id="status" role="status" aria-live="polite">Bereit.</p>
-      <progress id="progress" max="1" value="0" hidden aria-label="Gesamtfortschritt"></progress>
+      <p id="status" role="status" aria-live="polite" data-i18n="status.ready">Bereit.</p>
+      <progress id="progress" max="1" value="0" hidden aria-label="Gesamtfortschritt" data-i18n-attr="aria-label:progress.aria"></progress>
     </div>
-    <button class="ghost" id="open-log" type="button" title="Öffnet den Ordner mit der Protokolldatei schwest.log, die Sie bei Problemen mitschicken können">Protokoll öffnen</button>
-    <button class="ghost" id="cancel" type="button" hidden>Abbrechen</button>
-    <button class="primary big" id="start" type="button">Schwärzen</button>
-    <button class="primary big" id="save-all" type="button" hidden>Speichern</button>
+    <button class="ghost" id="open-log" type="button" data-i18n="log.open" data-i18n-attr="title:log.title" title="">Protokoll öffnen</button>
+    <button class="ghost" id="cancel" type="button" hidden data-i18n="cancel">Abbrechen</button>
+    <button class="primary big" id="start" type="button" data-i18n="start.redact">Schwärzen</button>
+    <button class="primary big" id="save-all" type="button" hidden data-i18n="save">Speichern</button>
   </footer>
 
   <section id="review" class="review" hidden aria-labelledby="review-title">
     <header class="review-head">
-      <button class="ghost" id="review-back" type="button">Zurück zur Liste</button>
-      <h2 id="review-title">Prüfen</h2>
-      <button class="primary" id="review-save" type="button">Speichern</button>
+      <button class="ghost" id="review-back" type="button" data-i18n="review.back">Zurück zur Liste</button>
+      <h2 id="review-title" data-i18n="review.heading">Prüfen</h2>
+      <button class="primary" id="review-save" type="button" data-i18n="save">Speichern</button>
     </header>
     <div class="review-body">
       <div class="stage">
         <div class="pager">
-          <button class="ghost" id="page-prev" type="button" aria-label="Vorherige Seite">‹</button>
+          <button class="ghost" id="page-prev" type="button" aria-label="Vorherige Seite" data-i18n-attr="aria-label:page.prev">‹</button>
           <p id="page-label" aria-live="polite">Seite 1 von 1</p>
-          <button class="ghost" id="page-next" type="button" aria-label="Nächste Seite">›</button>
+          <button class="ghost" id="page-next" type="button" aria-label="Nächste Seite" data-i18n-attr="aria-label:page.next">›</button>
         </div>
         <div class="sheet" id="sheet">
-          <img id="sheet-img" alt="Seitenvorschau der PDF" draggable="false">
+          <img id="sheet-img" alt="Seitenvorschau der PDF" data-i18n-attr="alt:sheet.alt" draggable="false">
           <div id="overlay" class="overlay"></div>
         </div>
-        <p class="hint">Auf eine markierte Stelle klicken entfernt sie wieder. Auf ein Wort klicken oder ein Rechteck aufziehen ergänzt eine Stelle.</p>
+        <p class="hint" data-i18n="review.hint">Auf eine markierte Stelle klicken entfernt sie wieder. Auf ein Wort klicken oder ein Rechteck aufziehen ergänzt eine Stelle.</p>
       </div>
-      <aside class="side" aria-label="Alle Stellen">
+      <aside class="side" aria-label="Alle Stellen" data-i18n-attr="aria-label:side.aria">
         <p id="review-summary" class="summary" role="status" aria-live="polite"></p>
         <form id="search-form" class="search">
-          <label for="search-term">Weitere Stelle suchen</label>
+          <label for="search-term" data-i18n="search.label">Weitere Stelle suchen</label>
           <div class="row tight">
-            <input id="search-term" type="text" placeholder="z. B. Mustermann" autocomplete="off" spellcheck="false">
-            <button class="ghost" type="submit">Ergänzen</button>
+            <input id="search-term" type="text" placeholder="z. B. Mustermann" data-i18n-attr="placeholder:search.placeholder" autocomplete="off" spellcheck="false">
+            <button class="ghost" type="submit" data-i18n="search.add">Ergänzen</button>
           </div>
         </form>
         <ul id="mark-list" class="marks"></ul>
@@ -89,61 +89,71 @@
     </div>
   </section>
 
-  <dialog id="terms" aria-labelledby="terms-title">
+  <dialog id="terms-dialog" aria-labelledby="terms-title">
     <form method="dialog" id="terms-form">
-      <h2 id="terms-title">Sprachmodell Gemma laden</h2>
-      <p>Für die Erkennung lädt Schwest einmalig das Sprachmodell <b>Gemma 3</b> von Google (ca. 2,5 GB) von Hugging Face. Danach arbeitet Schwest ohne Internet. Ihre Dokumente werden dabei nicht übertragen.</p>
-      <p>Für Gemma gelten die <a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener">Gemma-Nutzungsbedingungen</a> und die <a href="https://ai.google.dev/gemma/prohibited_use_policy" target="_blank" rel="noopener">Richtlinie zur unzulässigen Nutzung</a>. Wer Schwest mit dem Modell weitergibt, muss sie dem Empfänger mitgeben.</p>
+      <h2 id="terms-title" data-i18n="terms.title">Sprachmodell Gemma laden</h2>
+      <p data-i18n-html="terms.p1">Für die Erkennung lädt Schwest einmalig das Sprachmodell <b>Gemma 3</b> von Google (ca. 2,5 GB) von Hugging Face. Danach arbeitet Schwest ohne Internet. Ihre Dokumente werden dabei nicht übertragen.</p>
+      <p data-i18n-html="terms.p2">Für Gemma gelten die <a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener">Gemma-Nutzungsbedingungen</a> und die <a href="https://ai.google.dev/gemma/prohibited_use_policy" target="_blank" rel="noopener">Richtlinie zur unzulässigen Nutzung</a>. Wer Schwest mit dem Modell weitergibt, muss sie dem Empfänger mitgeben.</p>
       <div class="row end">
-        <button class="ghost" value="no" type="submit">Nicht laden</button>
-        <button class="primary" value="yes" type="submit">Akzeptieren und laden</button>
+        <button class="ghost" value="no" type="submit" data-i18n="terms.no">Nicht laden</button>
+        <button class="primary" value="yes" type="submit" data-i18n="terms.yes">Akzeptieren und laden</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog" id="settings-form">
-      <h2 id="settings-title">Einstellungen</h2>
+      <h2 id="settings-title" data-i18n="set.title">Einstellungen</h2>
 
       <div class="field">
-        <label for="out-dir">Speicherort für geschwärzte PDFs</label>
+        <label for="language" data-i18n="set.language">Sprache</label>
+        <select id="language">
+          <option value="system" data-i18n="set.language.system">System</option>
+          <option value="de">Deutsch</option>
+          <option value="en">English</option>
+        </select>
+        <p class="hint" data-i18n="set.language.hint">Gilt für die Oberfläche, Meldungen und Platzhalter in ausgegebenen PDFs.</p>
+      </div>
+
+      <div class="field">
+        <label for="out-dir" data-i18n="set.outdir">Speicherort für geschwärzte PDFs</label>
         <div class="row tight">
           <input id="out-dir" type="text" autocomplete="off" spellcheck="false">
-          <button class="ghost" id="pick-out" type="button">Ändern</button>
+          <button class="ghost" id="pick-out" type="button" data-i18n="set.change">Ändern</button>
         </div>
-        <p class="hint">Die Originale bleiben unverändert. Neue Dateien enden auf „_geschwaerzt“.</p>
+        <p class="hint" data-i18n="set.outdir.hint">Die Originale bleiben unverändert. Neue Dateien enden auf „_geschwaerzt“.</p>
       </div>
 
       <div class="field">
-        <p><b>Erkennung</b></p>
-        <p class="hint">Schwest erkennt vertrauliche Stellen selbst, ohne Konto und ohne Einrichtung. Beim allerersten Start lädt Schwest einmalig ein Sprachmodell (ca. 2,5 GB). Danach arbeitet es ohne Internet.</p>
+        <p><b data-i18n="set.detect">Erkennung</b></p>
+        <p class="hint" data-i18n="set.detect.hint">Schwest erkennt vertrauliche Stellen selbst, ohne Konto und ohne Einrichtung. Beim allerersten Start lädt Schwest einmalig ein Sprachmodell (ca. 2,5 GB). Danach arbeitet es ohne Internet.</p>
       </div>
 
       <div class="field">
-        <label for="terms">Zusätzlich schwärzen</label>
-        <input id="terms" type="text" placeholder="z. B. Musterfirma GmbH, Projekt Adler" spellcheck="false">
-        <p class="hint">Namen oder Begriffe, durch Kommas getrennt.</p>
+        <label for="terms" data-i18n="set.terms">Zusätzlich schwärzen</label>
+        <input id="terms" type="text" placeholder="z. B. Musterfirma GmbH, Projekt Adler" data-i18n-attr="placeholder:set.terms.placeholder" spellcheck="false">
+        <p class="hint" data-i18n="set.terms.hint">Namen oder Begriffe, durch Kommas getrennt.</p>
       </div>
 
       <label class="choice single"><input type="checkbox" id="pseudonymize">
-        <span><b>Platzhalter statt schwarzer Flächen</b><small>Gleiche Angaben bekommen überall denselben Platzhalter, zum Beispiel „Person 1“. So bleibt der Text nachvollziehbar.</small></span></label>
+        <span><b data-i18n="set.pseudo">Platzhalter statt schwarzer Flächen</b><small data-i18n="set.pseudo.hint">Gleiche Angaben bekommen überall denselben Platzhalter, zum Beispiel „Person 1“. So bleibt der Text nachvollziehbar.</small></span></label>
 
       <label class="choice single"><input type="checkbox" id="review-first" checked>
-        <span><b>Vor dem Speichern prüfen</b><small>Sie sehen alle Stellen, können Treffer entfernen und weitere ergänzen.</small></span></label>
+        <span><b data-i18n="set.review">Vor dem Speichern prüfen</b><small data-i18n="set.review.hint">Sie sehen alle Stellen, können Treffer entfernen und weitere ergänzen.</small></span></label>
 
       <label class="choice single"><input type="checkbox" id="auto-update" checked>
-        <span><b>Beim Start nach Updates suchen</b><small>Schwest fragt dann bei GitHub an, ob eine neuere Version vorliegt. Dabei werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst (mit Ihrer IP-Adresse). Aus: Schwest bleibt komplett offline, bis das Sprachmodell geladen wird.</small></span></label>
+        <span><b data-i18n="set.auto">Beim Start nach Updates suchen</b><small data-i18n="set.auto.hint">Schwest fragt dann bei GitHub an, ob eine neuere Version vorliegt. Dabei werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst (mit Ihrer IP-Adresse). Aus: Schwest bleibt komplett offline, bis das Sprachmodell geladen wird.</small></span></label>
       <div class="field">
-        <button class="ghost" id="check-update" type="button">Auf Update prüfen</button>
+        <button class="ghost" id="check-update" type="button" data-i18n="set.check">Auf Update prüfen</button>
         <p class="hint" id="update-result" role="status" aria-live="polite"></p>
         <div id="update-notes"></div>
       </div>
 
       <label class="choice single"><input type="checkbox" id="searchable">
-        <span><b>Ergebnis durchsuchbar machen</b><small>Schwest liest die fertig geschwärzten Seiten erneut und legt unsichtbaren Text darunter. Dauert etwas länger.</small></span></label>
+        <span><b data-i18n="set.search">Ergebnis durchsuchbar machen</b><small data-i18n="set.search.hint">Schwest liest die fertig geschwärzten Seiten erneut und legt unsichtbaren Text darunter. Dauert etwas länger.</small></span></label>
 
       <div class="row end">
-        <button class="primary" value="ok" type="submit">Fertig</button>
+        <button class="primary" value="ok" type="submit" data-i18n="set.done">Fertig</button>
       </div>
     </form>
   </dialog>

@@ -5,9 +5,11 @@ Alle nennenswerten Änderungen an Schwest stehen hier. Das Format folgt [Keep a 
 ## [Unreleased]
 
 ### Fixed
+- „Schwärzen“ startete nicht, weil das Eingabefeld „Zusätzlich schwärzen“ und der Gemma-Dialog dieselbe Kennung hatten.
 - Unsicher gelesene oder unlesbare Handschrift (orange umrahmt) war nicht schwärzbar und fehlte in der Liste. Solche Stellen sind jetzt eigene Treffer „Handschrift“ in der Seitenliste, vorausgewählt und abwählbar, wie Unterschriften.
 
 ### Added
+- Zweisprachig: Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache, umschaltbar unter Einstellungen → Sprache (System, Deutsch, English), sofort wirksam und gespeichert. Fehlermeldungen und die Platzhalter in pseudonymisierten PDFs („Address 1“ statt „Adresse 1“) folgen der Sprache. README gibt es auf Englisch (README.md) und Deutsch (README.de.md). Die Erkennungsregeln bleiben auf deutsche Dokumente abgestimmt.
 - „Was ist neu“: Der Update-Hinweis zeigt die Release-Notes aller Versionen seit der installierten, bevor man aktualisiert. Fehlen sie oder ist die Abfrage nicht möglich, bleibt der Bereich weg.
 - Update-Funktion: „Jetzt aktualisieren“ lädt den neuen Installer aus dem Release, prüft die SHA-256-Summe, startet ihn und beendet Schwest. Bei Fehler bleibt der Link zur Download-Seite. Zu jedem Installer wird eine `.sha256`-Datei veröffentlicht (#23).
 - Dieses Änderungsprotokoll. Die Release-Notes eines Releases bestehen aus den neuen Einträgen dieses Abschnitts.

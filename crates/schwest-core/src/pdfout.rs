@@ -1,5 +1,6 @@
 //! Schreibt bereinigte Seitenbilder und optional unsichtbaren OCR-Text als PDF.
 use crate::geom::Segment;
+use crate::lang::tr;
 use crate::{Error, Result};
 use std::collections::HashMap;
 use std::io::Write;
@@ -173,7 +174,7 @@ impl<W: Write> ImagePdf<W> {
         for n in 1..count {
             let offset = self.offsets[&n];
             if offset > 9_999_999_999 {
-                return Err(Error::msg("Die Ausgabe übersteigt die unterstützte PDF-Größe."));
+                return Err(Error::msg(tr("Die Ausgabe übersteigt die unterstützte PDF-Größe.", "The output exceeds the supported PDF size.")));
             }
             self.raw(format!("{offset:010} 00000 n \n").as_bytes())?;
         }

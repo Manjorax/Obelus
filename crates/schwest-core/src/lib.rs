@@ -2,6 +2,7 @@
 pub mod geom;
 pub mod hand;
 pub mod ink;
+pub mod lang;
 pub mod update;
 pub mod llm;
 pub mod marks;
@@ -18,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Abgebrochen.")]
+    #[error("{}", lang::tr("Abgebrochen.", "Cancelled."))]
     Cancelled,
     #[error("{0}")]
     Msg(String),
@@ -32,7 +33,7 @@ impl Error {
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error::Msg(format!("Dateifehler: {e}"))
+        Error::Msg(format!("{} {e}", lang::tr("Dateifehler:", "File error:")))
     }
 }
 
