@@ -32,6 +32,23 @@ pub fn plausible(f: &Finding) -> bool {
     if t.contains('§') || t.contains('€') || (t.len() == 4 && t.bytes().all(|b| b.is_ascii_digit())) {
         return false;
     }
+    let digits = t.chars().filter(char::is_ascii_digit).count();
+    // Reine Zahlen: Geldbeträge ("290,58", "1.234,56"), kleine Zahlen ("1", "30", "2,0") und Zeitspannen sind keine Kennungen.
+    if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+' | ' ')) && (digits <= 3 || is_amount(t)) {
+        return false;
+    }
+    match f.kind {
+        // Nummern, die personenbezogen sind (Ausweis, Versicherung, Steuer-ID, Aktenzeichen), haben mehrere Ziffern.
+        Kind::Nummer if digits < 4 => return false,
+        // Eine Anschrift hat Hausnummer, Postleitzahl oder eine Straßenbezeichnung; bloße Beschriftungen ("IBAN", "Beginn") nicht.
+        Kind::Adresse if digits == 0 && !has_street_word(t) => return false,
+        // Bank- und Kartendaten haben viele Ziffern; "ZV-Kasse" oder "Krankenkasse" sind keine.
+        Kind::Bank if digits < 4 => return false,
+        // Ein Datum hat Tag, Monat und Jahr; "08.25" (Monat.Jahr) ist eine Abrechnungsperiode.
+        Kind::Datum if t.matches('.').count() < 2 && t.matches('/').count() < 2 && !t.chars().any(char::is_alphabetic) => return false,
+        Kind::Person | Kind::Adresse if looks_like_organisation(t) => return false,
+        _ => {}
+    }
     let words: Vec<String> = t.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
     if t.chars().any(|c| c.is_ascii_digit()) && !words.is_empty() && words.iter().all(|w| UNITS.contains(&w.as_str())) {
         return false;
@@ -41,6 +58,30 @@ pub fn plausible(f: &Finding) -> bool {
         && t.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
         && t.bytes().take(6).all(|b| b.is_ascii_uppercase());
     !bic
+}
+
+/// Geldbetrag mit Dezimalkomma und ein oder zwei Nachkommastellen, optional mit Tausenderpunkten und Vorzeichen.
+fn is_amount(t: &str) -> bool {
+    let t = t.trim().trim_start_matches(['-', '+']).trim();
+    let Some((int, frac)) = t.rsplit_once(',') else { return false };
+    (1..=2).contains(&frac.len())
+        && frac.bytes().all(|b| b.is_ascii_digit())
+        && !int.is_empty()
+        && int.split('.').enumerate().all(|(i, g)| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit()) && (i == 0 || g.len() == 3))
+}
+
+fn has_street_word(t: &str) -> bool {
+    let l = t.to_lowercase();
+    ["straße", "strasse", "str.", "weg", "allee", "platz", "gasse", "ring", "damm", "ufer", "chaussee", "steig", "stieg", "pfad"].iter().any(|w| l.contains(w))
+}
+
+/// Behörden, Firmen und Dienststellen sind keine Privatpersonen und keine Privatanschriften.
+pub fn looks_like_organisation(t: &str) -> bool {
+    let l = t.to_lowercase();
+    ["referat", "leitstelle", "abteilung", "landesamt", "bundesamt", "dezernat", "sachgebiet", "stabsstelle", "verwaltung", "behörde", "ministerium",
+     "institut", "universität", "klinik", "praxis", "krankenkasse", "versicherung", "gmbh", "e.v.", "stadtwerke", "kasse"]
+        .iter()
+        .any(|w| l.contains(w))
 }
 
 /// Wörtliche Fundstelle mit Art.
@@ -284,8 +325,15 @@ mod tests {
     #[test]
     fn implausible_findings_are_dropped() {
         let f = |t: &str| Finding { text: t.into(), kind: Kind::Sonstiges };
-        for t in ["12 Monate", "3. Werktag", "§§ 44 ff. SGB X", "120/80 mmHg", "36,8 °C", "72/min", "Puls 72/min", "BIC: GENODEF1ABC", "4.261,90 €", "31,85 € pro Monat", "2023", "GENODEF1ABC", "COBADEFFXXX"] {
+        for t in ["12 Monate", "3. Werktag", "§§ 44 ff. SGB X", "120/80 mmHg", "36,8 °C", "72/min", "Puls 72/min", "BIC: GENODEF1ABC", "4.261,90 €", "31,85 € pro Monat", "2023", "GENODEF1ABC", "COBADEFFXXX", "290,58", "1.234,56", "-512,41", "30", "1", "2,0"] {
             assert!(!plausible(&f(t)), "{t}");
+        }
+        let kind = |t: &str, k: Kind| Finding { text: t.into(), kind: k };
+        for (t, k) in [("IBAN", Kind::Adresse), ("Kontoinhaber", Kind::Adresse), ("Ref. 21", Kind::Nummer), ("Leitstelle IuK", Kind::Person), ("Techniker Krankenkasse - West", Kind::Adresse), ("ZV-Kasse", Kind::Bank), ("08.25", Kind::Datum)] {
+            assert!(!plausible(&kind(t, k)), "{t}");
+        }
+        for (t, k) in [("Auestr. 14", Kind::Adresse), ("30449 Hannover", Kind::Adresse), ("10110164Z973", Kind::Nummer), ("Kerstin", Kind::Person), ("DE57***************6827", Kind::Bank), ("11.01.64", Kind::Datum)] {
+            assert!(plausible(&kind(t, k)), "{t}");
         }
         for t in ["0341 1234567", "Anna Müller", "DE89 3704 0044 0532 0130 00", "K-678-31293", "12.03.1984", "Art-12 Tage"] {
             assert!(plausible(&f(t)), "{t}");
