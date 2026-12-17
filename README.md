@@ -121,7 +121,7 @@ On first start, Obelus downloads the Gemma 3 language model. The [Gemma Terms of
 
 ## Technology
 
-Obelus is written in Rust (Tauri 2, PDFium, ocrs, bundled llama.cpp with Gemma 3) and is ready to use without Ollama or a custom endpoint. Reasoning and open points are in [docs/TECHSTACK.md](docs/TECHSTACK.md) (German).
+Obelus is written in Rust (Tauri 2, PDFium, PaddleOCR via ONNX Runtime, bundled llama.cpp with Gemma 3) and is ready to use without Ollama or a custom endpoint. Reasoning and open points are in [docs/TECHSTACK.md](docs/TECHSTACK.md) (German).
 
 ## If something goes wrong
 
