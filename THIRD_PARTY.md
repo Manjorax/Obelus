@@ -27,6 +27,11 @@ Rust-Bibliotheken (erzeugt von `scripts/gen_crate_licenses.py` beim Bauen).
   wird (`r-efi`), wählt Schwest MIT oder Apache-2.0. Lizenztexte und
   Urhebervermerke liefert das Quellpaket jeder Bibliothek; die genaue Liste
   steht in `Cargo.lock`.
+- Optionales Handschriftmodell: [EpsilonGreedy/TrOCR_small_german_handwritten](https://huggingface.co/EpsilonGreedy/TrOCR_small_german_handwritten)
+  (Academic Free License 3.0), abgeleitet von
+  [microsoft/trocr-small-handwritten](https://huggingface.co/microsoft/trocr-small-handwritten) (MIT) und feinabgestimmt auf
+  [fhswf/german_handwriting](https://huggingface.co/datasets/fhswf/german_handwriting) (AFL-3.0). Schwest wandelt es mit
+  `scripts/export_hand_model.py` in ONNX um (int8) und legt einen Lizenzhinweis daneben.
 - Die OCR-Modelle von ocrs wurden laut Projekt auf offenen Datensätzen
   trainiert, darunter HierText (CC BY-SA 4.0). Eine eigene Lizenzdatei für die
   Modelle nennt das Projekt nicht (Stand der Prüfung).

@@ -68,7 +68,7 @@ Mit **Ergebnis durchsuchbar machen** (in den Einstellungen) erzeugt Schwest zus�
 > [!WARNING]
 > Die automatische Erkennung kann Inhalte übersehen oder zu viel schwärzen. Prüfe jedes Ergebnis, bevor du es weitergibst.
 
-- Handschrift wird nicht zuverlässig gelesen (auf deutschen Beispielzeilen 12 % Zeichenfehler, Umlaute meist falsch) und deshalb nicht automatisch geschwärzt. Die Prüfansicht markiert unsicher gelesene Stellen, nicht lesbare Schrift und Unterschriften gelb gestrichelt; ein Klick schwärzt sie. Zahlen und Grenzen: [docs/HANDSCHRIFT.md](docs/HANDSCHRIFT.md).
+- Handschrift: Mit dem optionalen Handschriftmodell (`ocr/hand`, +63 MB) liest Schwest unsichere Zeilen ein zweites Mal. Auf deutschen Beispielzeilen sank der Zeichenfehler von 12 % auf 4 %, der Wert ist aber zu optimistisch, weil das Modell diese Zeilen vermutlich aus dem Training kennt. Fremde Handschrift, kurze Einzelwerte und Stempel bleiben schwach. Unsichere Stellen, nicht lesbare Schrift und Unterschriften markiert die Prüfansicht gelb gestrichelt; ein Klick schwärzt sie. Zahlen und Grenzen: [docs/HANDSCHRIFT.md](docs/HANDSCHRIFT.md).
 - Schwierig sind außerdem schlecht lesbare Scans, kleine Schrift und ungewöhnliche Layouts.
 - Die Zahl der geschwärzten Stellen zählt Flächen, nicht sensible Angaben.
 - Seiten ohne erkannten Text und Modellvorschläge ohne zuordenbare Fundstelle erscheinen im Status der jeweiligen Datei.

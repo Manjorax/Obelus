@@ -56,6 +56,10 @@ def forms(src, out):
             boxes.append({"kind": "unterschrift", "text": "", "bbox": s["bbox"]})
         for a in m["annotations"]:
             boxes.append({"kind": "randnotiz", "text": a["text"], "bbox": a["bbox"]})
+        for cb in m["checkboxes"]:
+            for o in cb.get("options", []):
+                if o.get("checked") and o.get("bbox"):
+                    boxes.append({"kind": "haken", "text": "", "bbox": o["bbox"]})
         name = f"formular-{count:04d}"
         save_pdf(Image.open(img_path), out / f"{name}.pdf")
         (out / f"{name}.json").write_text(json.dumps({"boxes": boxes, "font": m["writer_font"]}, ensure_ascii=False))

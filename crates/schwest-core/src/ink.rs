@@ -15,8 +15,10 @@ const JOIN: usize = 4;
 const LINE_PT: f32 = 40.0;
 const MIN_W_PT: f32 = 24.0;
 const MIN_H_PT: f32 = 9.0;
-const MIN_CELLS: usize = 12;
+const MIN_CELLS: usize = 60;
 const DARK: u16 = 150;
+/// Ab diesem Anteil dunkler Pixel in den belegten Zellen gilt ein Fleck als gefüllte Form, nicht als Schrift.
+const SOLID: f32 = 0.75;
 
 /// Bereiche der Seite (in Punkten), die nicht von Hand geprüft werden müssen: erkannter Text.
 pub fn blobs(image: &Image, scale: f32, covered: &[Rect]) -> Vec<Rect> {
@@ -26,6 +28,7 @@ pub fn blobs(image: &Image, scale: f32, covered: &[Rect]) -> Vec<Rect> {
         return Vec::new();
     }
     let mut ink = vec![false; cw * ch];
+    let mut dark = vec![0u32; cw * ch];
     for y in 0..image.height as usize {
         let row = y * image.width as usize * 3;
         let cy = (y as f32 / cell) as usize;
@@ -34,7 +37,9 @@ pub fn blobs(image: &Image, scale: f32, covered: &[Rect]) -> Vec<Rect> {
             // Hell gewichtete Helligkeit; farbige Tinte (blau) ist dunkler als der Grauwert vermuten lässt.
             let lum = (p[0] as u16 * 3 + p[1] as u16 * 6 + p[2] as u16) / 10;
             if lum < DARK {
-                ink[cy * cw + (x as f32 / cell) as usize] = true;
+                let i = cy * cw + (x as f32 / cell) as usize;
+                ink[i] = true;
+                dark[i] += 1;
             }
         }
     }
@@ -92,13 +97,14 @@ pub fn blobs(image: &Image, scale: f32, covered: &[Rect]) -> Vec<Rect> {
         if !grown[start] || seen[start] {
             continue;
         }
-        let (mut x0, mut y0, mut x1, mut y1, mut cells) = (cw, ch, 0, 0, 0usize);
+        let (mut x0, mut y0, mut x1, mut y1, mut cells, mut dark_px) = (cw, ch, 0, 0, 0usize, 0u64);
         seen[start] = true;
         stack.push(start);
         while let Some(i) = stack.pop() {
             let (x, y) = (i % cw, i / cw);
             if ink[i] {
                 cells += 1;
+                dark_px += dark[i] as u64;
                 x0 = x0.min(x);
                 x1 = x1.max(x);
                 y0 = y0.min(y);
@@ -128,7 +134,9 @@ pub fn blobs(image: &Image, scale: f32, covered: &[Rect]) -> Vec<Rect> {
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let page_w = image.width as f32 / scale;
         let page_h = image.height as f32 / scale;
-        if cells >= MIN_CELLS && w >= MIN_W_PT && h >= MIN_H_PT && w < page_w * 0.7 && h < page_h * 0.3 {
+        // Flächig gefüllte Formen (Logos, Avatare) haben fast nur dunkle Pixel; Federstriche lassen viel Weiß.
+        let coverage = dark_px as f32 / (cells as f32 * cell * cell);
+        if coverage <= SOLID && cells >= MIN_CELLS && w >= MIN_W_PT && h >= MIN_H_PT && w < page_w * 0.7 && h < page_h * 0.3 {
             out.push(rect);
         }
     }

@@ -49,7 +49,7 @@ Nicht gemessen: echte Scans mit Fotos oder Stempeln und andere Modellgrößen. H
 
 ## Handschrift
 
-Auf 150 echten deutschen Handschriftzeilen liest die OCR mit 12 % Zeichenfehlern, Umlaute und ß nur zu 8 % richtig. Neu ist die Markierung in der Prüfansicht: 97 % dieser Zeilen und 52 von 52 Unterschriften auf Formularen werden markiert (vorher 0), gedruckte Scans erzeugen keine Markierung. Quellen, Lizenzen, Verfahren und Grenzen: [HANDSCHRIFT.md](HANDSCHRIFT.md).
+Auf 150 echten deutschen Handschriftzeilen sank der Zeichenfehler von 12 % auf 4 %, Umlaute und ß wurden statt zu 8 % zu 90 % richtig gelesen. Grund ist eine zweite Lesung mit einem kleinen Handschriftmodell (TrOCR, +63 MB) nur für unsichere Zeilen. Vorbehalt: Das Modell kennt diese Zeilen vermutlich aus dem Training. Unterschriften werden zu 100 % markiert, Fehlalarme auf Formularen halbierten sich (1,4 auf 0,7 je Seite). Quellen, Lizenzen, Kandidaten und Grenzen: [HANDSCHRIFT.md](HANDSCHRIFT.md).
 
 ## Fremde Datensätze
 
