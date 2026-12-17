@@ -7,9 +7,26 @@ on:
         description: Installer als neues Release (nächste Patch-Version) veröffentlichen
         type: boolean
         default: false
+  # Reine Doku-Änderungen (Markdown, docs/, Lizenztexte, Issue-Vorlagen, Messskripte) lösen weder Build noch
+  # Release aus. Berührt ein PR auch nur eine andere Datei, läuft alles wie gewohnt. Ihre Changelog-Einträge
+  # sammeln sich unter [Unreleased] und erscheinen im nächsten Release mit Produktänderung.
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - "licenses/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "scripts/eval/**"
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - "licenses/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "scripts/eval/**"
 
 permissions:
   contents: write
