@@ -47,6 +47,8 @@ const mock = {
   pick_output_dir: async () => "C:\\Users\\Sie\\Dokumente\\Geschwärzt",
   open_path: async () => {},
   open_log: async () => {},
+  check_update: async () => ({ current: "0.1.0", latest: "0.2.0", newer: true, page: "https://github.com/Manjorax/Schwest/releases/latest" }),
+  open_release_page: async () => {},
   model_status: async () => ({ present: false, needs_terms: !mockTerms, terms_url: "https://ai.google.dev/gemma/terms" }),
   accept_model_terms: async () => { mockTerms = true; },
   cancel_job: async () => { cancelled = true; },

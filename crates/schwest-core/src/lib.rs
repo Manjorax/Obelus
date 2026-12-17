@@ -2,6 +2,7 @@
 pub mod geom;
 pub mod hand;
 pub mod ink;
+pub mod update;
 pub mod llm;
 pub mod marks;
 pub mod ocr;
