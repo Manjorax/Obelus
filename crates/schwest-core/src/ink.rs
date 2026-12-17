@@ -20,8 +20,39 @@ const DARK: u16 = 150;
 /// Ab diesem Anteil dunkler Pixel in den belegten Zellen gilt ein Fleck als gefüllte Form, nicht als Schrift.
 const SOLID: f32 = 0.75;
 
+/// Mindestanteil „Papier“ (hell, kaum farbig) an der Seite. Fotos von Häusern, Landschaften oder
+/// Personen haben Himmel, Fassaden und Schatten, aber kaum weißen, ruhigen Grund; dort wären
+/// Fenster und Äste sonst „Unterschriften“.
+const MIN_PAPER: f32 = 0.55;
+
+/// Ob die Seite wie ein Dokument aussieht (überwiegend heller, ungefärbter Grund).
+pub fn looks_like_document(image: &Image) -> bool {
+    let n = image.width as usize * image.height as usize;
+    if n == 0 {
+        return false;
+    }
+    let mut paper = 0usize;
+    // Jeder 2. Pixel in beiden Richtungen reicht für den Anteil.
+    let mut total = 0usize;
+    for y in (0..image.height as usize).step_by(2) {
+        let row = y * image.width as usize * 3;
+        for x in (0..image.width as usize).step_by(2) {
+            let p = &image.rgb[row + x * 3..row + x * 3 + 3];
+            let (mx, mn) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+            total += 1;
+            if mn >= 200 && mx - mn <= 40 {
+                paper += 1;
+            }
+        }
+    }
+    paper as f32 >= total as f32 * MIN_PAPER
+}
+
 /// Bereiche der Seite (in Punkten), die nicht von Hand geprüft werden müssen: erkannter Text.
 pub fn blobs(image: &Image, scale: f32, covered: &[Rect]) -> Vec<Rect> {
+    if !looks_like_document(image) {
+        return Vec::new();
+    }
     let cell = (CELL_PT * scale).max(1.0);
     let (cw, ch) = ((image.width as f32 / cell).ceil() as usize, (image.height as f32 / cell).ceil() as usize);
     if cw < 4 || ch < 4 {
@@ -190,5 +221,32 @@ mod tests {
         let found = blobs(&img, 1.0, &covered);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].left < 110.0 && found[0].right > 210.0 && found[0].top > 270.0 && found[0].bottom < 340.0);
+    }
+
+    #[test]
+    fn photo_with_windows_is_not_a_document() {
+        // Foto einer Häuserzeile: Himmel, Fassaden mit Textur, dunkle Fenster.
+        let (w, h) = (600usize, 450usize);
+        let mut img = Image { width: w as u32, height: h as u32, rgb: vec![0; w * h * 3] };
+        let mut seed = 12345u32;
+        for y in 0..h {
+            for x in 0..w {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let noise = (seed >> 24) as i32 % 30 - 15;
+                let base: [i32; 3] = if y < 120 { [110, 150, 210] } else if x < 300 { [225, 170, 90] } else { [120, 115, 110] };
+                for c in 0..3 {
+                    img.rgb[(y * w + x) * 3 + c] = (base[c] + noise).clamp(0, 255) as u8;
+                }
+            }
+        }
+        for row in 0..3 {
+            for col in 0..5 {
+                let (x, y) = (30 + col * 55, 140 + row * 90);
+                img.fill(x, y, x + 25, y + 45, [30, 35, 45]);
+            }
+        }
+        assert!(!looks_like_document(&img));
+        assert!(blobs(&img, 1.0, &[]).is_empty());
+        assert!(looks_like_document(&page()));
     }
 }
