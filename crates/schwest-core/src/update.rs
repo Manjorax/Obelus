@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub const RELEASES_URL: &str = "https://api.github.com/repos/Manjorax/Schwest/releases?per_page=30";
 pub const LATEST_URL: &str = "https://api.github.com/repos/Manjorax/Schwest/releases/latest";
 /// Nur Adressen dieses Projekts dürfen aus der App heraus im Browser geöffnet werden.
 pub const PAGE_PREFIX: &str = "https://github.com/Manjorax/Schwest/";
@@ -21,6 +22,8 @@ pub struct Update {
     pub page: String,
     /// Direkter Download des Installers samt Prüfsumme, falls das Release beides enthält.
     pub installer: Option<(String, String)>,
+    /// „Was ist neu“: Release-Notes aller Versionen nach der installierten, neueste zuerst. Leer, wenn nicht abrufbar.
+    pub notes: Vec<(String, String)>,
 }
 
 /// Name des Installers im Release; daneben liegt `<Name>.sha256`.
@@ -59,7 +62,36 @@ pub fn parse(current: &str, body: &str) -> Result<Update> {
         json["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).filter(|u| u.starts_with(PAGE_PREFIX)).map(str::to_string)
     };
     let installer = asset(INSTALLER_NAME).zip(asset(&format!("{INSTALLER_NAME}.sha256")));
-    Ok(Update { current: current.into(), latest: tag.trim_start_matches(['v', 'V']).into(), newer: is_newer(current, tag), page: page.into(), installer })
+    Ok(Update { current: current.into(), latest: tag.trim_start_matches(['v', 'V']).into(), newer: is_newer(current, tag), page: page.into(), installer, notes: Vec::new() })
+}
+
+/// Release-Notes der Versionen, die neuer sind als `current`, aus der Release-Liste von GitHub.
+/// Die Standardzeile zum Installer und leere Notes werden weggelassen.
+pub fn collect_notes(current: &str, list_json: &str) -> Vec<(String, String)> {
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(list_json) else { return Vec::new() };
+    let mut out: Vec<([u64; 3], String, String)> = Vec::new();
+    for release in json.as_array().into_iter().flatten() {
+        if release["draft"].as_bool() == Some(true) || release["prerelease"].as_bool() == Some(true) {
+            continue;
+        }
+        let Some(tag) = release["tag_name"].as_str() else { continue };
+        if !tag.starts_with('v') || !is_newer(current, tag) {
+            continue;
+        }
+        let Some(key) = parts(tag) else { continue };
+        let body: Vec<&str> = release["body"]
+            .as_str()
+            .unwrap_or("")
+            .lines()
+            .filter(|l| !l.starts_with("Windows-Installer (x64)") && !l.starts_with("Keine neuen Einträge") && !l.starts_with("**Full Changelog**") && !l.starts_with("## What's Changed"))
+            .collect();
+        let body = body.join("\n").trim().to_string();
+        if !body.is_empty() {
+            out.push((key, tag.trim_start_matches('v').to_string(), body));
+        }
+    }
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.into_iter().map(|(_, v, b)| (v, b)).collect()
 }
 
 pub fn check(current: &str, url: &str) -> Result<Update> {
@@ -70,7 +102,14 @@ pub fn check(current: &str, url: &str) -> Result<Update> {
         .call()
         .map_err(|_| Error::msg("Die Update-Abfrage ist fehlgeschlagen. Bitte prüfen Sie die Internetverbindung."))?;
     let body = response.into_string().map_err(|_| Error::msg("Die Update-Abfrage ist fehlgeschlagen."))?;
-    parse(current, &body)
+    let mut update = parse(current, &body)?;
+    // Die Notes sind eine Zugabe: Schlägt die Abfrage fehl, bleibt der Hinweis ohne „Was ist neu“.
+    if update.newer && url == LATEST_URL {
+        if let Some(list) = ureq::get(RELEASES_URL).set("User-Agent", "Schwest").set("Accept", "application/vnd.github+json").timeout(Duration::from_secs(8)).call().ok().and_then(|r| r.into_string().ok()) {
+            update.notes = collect_notes(current, &list);
+        }
+    }
+    Ok(update)
 }
 
 /// Liest die Prüfsumme aus einer `.sha256`-Datei („<hex>  Dateiname“).
@@ -208,5 +247,22 @@ mod tests {
         assert!(parse("0.1.0", only_exe).unwrap().installer.is_none());
         let foreign = r#"{"tag_name":"v0.3.0","assets":[{"name":"Schwest-Setup.exe","browser_download_url":"https://evil.example/Schwest-Setup.exe"},{"name":"Schwest-Setup.exe.sha256","browser_download_url":"https://evil.example/x"}]}"#;
         assert!(parse("0.1.0", foreign).unwrap().installer.is_none());
+    }
+
+    #[test]
+    fn notes_cover_skipped_versions() {
+        let list = r####"[
+          {"tag_name":"v0.1.4","body":"### Added\n- Neu 4\n\nWindows-Installer (x64). Alles.","prerelease":false},
+          {"tag_name":"v0.1.3","body":"Keine neuen Einträge im Änderungsprotokoll.\n\nWindows-Installer (x64). Alles.","prerelease":false},
+          {"tag_name":"v0.1.2","body":"### Changed\n- Neu 2","prerelease":false},
+          {"tag_name":"v0.1.1","body":"### Fixed\n- Alt 1","prerelease":false},
+          {"tag_name":"hand-model-1","body":"x","prerelease":true}]"####;
+        let notes = collect_notes("0.1.1", list);
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0].0, "0.1.4");
+        assert_eq!(notes[0].1, "### Added\n- Neu 4");
+        assert_eq!(notes[1].0, "0.1.2");
+        assert!(collect_notes("0.1.4", list).is_empty());
+        assert!(collect_notes("0.1.1", "kein json").is_empty());
     }
 }

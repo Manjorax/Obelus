@@ -199,3 +199,9 @@ body.reviewing > .top, body.reviewing > main, body.reviewing > .bar { display: n
 .marks .meta { color: var(--muted); font-size: .85em; }
 .marks .none { display: block; padding: .75rem; color: var(--muted); border-style: dashed; }
 @media (max-width: 52rem) { .review-body { grid-template-columns: 1fr; } .side { position: static; max-height: none; } }
+
+.whatsnew { margin-top: .5rem; }
+.whatsnew summary { cursor: pointer; font-weight: 600; }
+.whatsnew h3 { font-size: 1rem; margin: .8rem 0 .2rem; }
+.whatsnew p.kind { font-weight: 600; margin: .4rem 0 .1rem; }
+.whatsnew ul { margin: 0 0 .3rem; padding-left: 1.2rem; }
