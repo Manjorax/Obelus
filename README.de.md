@@ -18,13 +18,13 @@
 
 </div>
 
-<!-- TODO: Demo-Animation docs/screenshots/demo.gif (ca. 900 px breit, unter 5 MB) -->
+![Obelus in Aktion: PDFs ablegen, Treffer prüfen, speichern](docs/screenshots/de/demo.gif)
 
-![Obelus Startansicht](docs/screenshots/start.png)
+| Start | Prüfansicht | Ergebnis |
+|---|---|---|
+| ![Obelus Startansicht](docs/screenshots/de/start.png) | ![Prüfansicht mit Treffern, Handschrift und Unterschrift markiert](docs/screenshots/de/pruefansicht.png) | ![Ergebnisliste nach dem Schwärzen](docs/screenshots/de/ergebnis.png) |
 
-_Vorschau der Oberfläche mit Beispieldaten._
-
-<!-- TODO: Screenshot der Prüfansicht docs/screenshots/pruefansicht.png -->
+_Vorschau der Oberfläche mit erfundenen Beispieldaten._
 
 ## Warum Obelus?
 
