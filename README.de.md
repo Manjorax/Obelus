@@ -10,7 +10,6 @@
 
 [![Windows-Installer](https://github.com/Manjorax/Obelus/actions/workflows/windows.yml/badge.svg)](https://github.com/Manjorax/Obelus/actions/workflows/windows.yml)
 [![Release](https://img.shields.io/github/v/release/Manjorax/Obelus?label=Release)](https://github.com/Manjorax/Obelus/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Manjorax/Obelus/total?label=Downloads)](https://github.com/Manjorax/Obelus/releases)
 [![Lizenz: kostenlos, kein Verkauf](https://img.shields.io/badge/Lizenz-kostenlos%2C%20kein%20Verkauf-blue)](LICENSE)
 ![Plattform: Windows 10/11 x64](https://img.shields.io/badge/Plattform-Windows%2010%2F11%20x64-0078D4)
 ![Verarbeitung: lokal](https://img.shields.io/badge/Verarbeitung-lokal-2ea44f)
