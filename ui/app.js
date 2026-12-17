@@ -107,6 +107,16 @@ function detailText(f) {
   return t(d.key, d.params);
 }
 
+/** Warnhinweise einer Datei (aus der Analyse), in der Sprache der Oberfläche. */
+function warningTexts(list) {
+  return (list || []).map((w) => {
+    if (w.code === "model_not_involved") return t("warn.model", { n: w.failed, failed: w.failed, total: w.total });
+    if (w.code === "pages_without_text") return t("warn.pages", { n: w.pages });
+    if (w.code === "uncertain_spots") return t("warn.uncertain", { n: w.count });
+    return null;
+  }).filter(Boolean);
+}
+
 function row(path, f) {
   const li = document.createElement("li");
   li.className = "file";
@@ -129,7 +139,11 @@ function row(path, f) {
   const fill = document.createElement("i");
   fill.style.width = `${(f.progress ?? 0) * 100}%`;
   meter.append(fill);
-  li.append(name, state, actions, detail, meter);
+  const notes = warningTexts(f.warnings);
+  if (notes.length) {
+    const warn = Object.assign(document.createElement("span"), { className: "warn", textContent: `${t("warn.prefix")} ${notes.join(" · ")}` });
+    li.append(name, state, actions, detail, warn, meter);
+  } else li.append(name, state, actions, detail, meter);
   return li;
 }
 function button(text, kind, onClick, label) {
@@ -210,12 +224,12 @@ onJob((e) => {
       break;
     case "analyzed":
       reviewCount++;
-      Object.assign(f, { state: "review", progress: 1, detail: summaryText(e, "found.review") });
+      Object.assign(f, { state: "review", progress: 1, warnings: e.warnings || [], detail: summaryText(e, "found.review") });
       els.progress.value = doneCount + errorCount + reviewCount;
       break;
     case "ok": {
       doneCount++;
-      Object.assign(f, { state: "done", output: e.output, progress: 1, detail: summaryText(e, settings.pseudonymize ? "tail.pseudo" : "tail.redact") });
+      Object.assign(f, { state: "done", output: e.output, progress: 1, warnings: e.warnings || [], detail: summaryText(e, settings.pseudonymize ? "tail.pseudo" : "tail.redact") });
       els.progress.value = doneCount + errorCount + reviewCount;
       break;
     }

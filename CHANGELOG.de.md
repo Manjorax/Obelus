@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a C
 
 ## [Unreleased]
 
+### Added
+- Jede Datei zeigt jetzt einen Warnhinweis, wenn man sich nicht blind auf „alles gefunden“ verlassen kann: Das Sprachmodell war bei einigen Textabschnitten nicht beteiligt (nur feste Regeln), Seiten ohne erkennbaren Text (Texterkennung unsicher) oder unsichere Stellen. Der Hinweis bleibt auch nach dem Speichern sichtbar.
+
 ### Security
 - Der Schlüssel, der den lokalen Sprachmodell-Server schützt, wird auf allen Plattformen aus der kryptografischen Zufallsquelle des Betriebssystems erzeugt. Unter Windows kam er bisher aus einem Ersatzverfahren auf Basis von Uhrzeit und Prozess-ID.
 

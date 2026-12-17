@@ -55,6 +55,7 @@ struct Review {
     attention: Vec<Attention>,
     unmatched: usize,
     blank_pages: usize,
+    warnings: Vec<redact::Warning>,
 }
 
 /// Protokolldatei `%LOCALAPPDATA%\Obelus\Protokoll\obelus.log`. Enthält nur Programmschritte und
@@ -317,7 +318,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
                 continue;
             }
         };
-        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages, "attention": analysis.attention.len()});
+        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages, "attention": analysis.attention.len(), "warnings": analysis.warnings()});
         if job.review {
             shared.analyses.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?.insert(file.clone(), analysis);
             let mut event = summary;
@@ -381,7 +382,7 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
 fn get_review(state: State<Shared>, path: String) -> Result<Review, String> {
     let map = state.analyses.lock().map_err(|_| tr("Interner Fehler.", "Internal error."))?;
     let a = map.get(&path).ok_or(tr("Diese Datei wurde noch nicht geprüft. Bitte zuerst schwärzen starten.", "This file has not been analyzed yet. Please start redaction first."))?;
-    Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), attention: a.attention.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages })
+    Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), attention: a.attention.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages, warnings: a.warnings() })
 }
 
 #[tauri::command]

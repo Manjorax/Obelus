@@ -81,7 +81,38 @@ pub struct Analysis {
     pub unmatched: usize,
     /// Textblöcke, für die das Sprachmodell nichts lieferte (dort gelten nur die festen Regeln).
     pub model_failed: usize,
+    /// Textblöcke, die dem Sprachmodell vorgelegt wurden.
+    pub model_blocks: usize,
     pub blank_pages: usize,
+}
+
+/// Hinweis zu einer Datei, damit sich niemand blind auf „alles gefunden“ verlässt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum Warning {
+    /// Das Sprachmodell war bei `failed` von `total` Textabschnitten nicht beteiligt: dort gelten nur die festen Regeln.
+    ModelNotInvolved { failed: usize, total: usize },
+    /// Seiten ohne erkennbaren Text (leer, oder Texterkennung unsicher): dort kann etwas übersehen worden sein.
+    PagesWithoutText { pages: usize },
+    /// Unsicher gelesene Stellen (Handschrift) und Funde ohne Position.
+    UncertainSpots { count: usize },
+}
+
+impl Analysis {
+    pub fn warnings(&self) -> Vec<Warning> {
+        let mut out = Vec::new();
+        if self.model_failed > 0 {
+            out.push(Warning::ModelNotInvolved { failed: self.model_failed, total: self.model_blocks });
+        }
+        if self.blank_pages > 0 {
+            out.push(Warning::PagesWithoutText { pages: self.blank_pages });
+        }
+        let uncertain = self.attention.len() + self.unmatched;
+        if uncertain > 0 {
+            out.push(Warning::UncertainSpots { count: uncertain });
+        }
+        out
+    }
 }
 
 #[derive(Debug)]
@@ -133,7 +164,7 @@ pub fn analyze(
         return Err(Error::msg(tr("Die PDF enthält keine Seiten.", "The PDF contains no pages.")));
     }
     let mut detect = |text: &str| -> Result<Vec<Finding>> { detector.detect(text) };
-    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, blank_pages: 0 };
+    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, model_blocks: 0, blank_pages: 0 };
     let (mut model_blocks, mut model_error) = (0usize, None::<String>);
     let mut next_id = 1u32;
     for (index, page) in document.pages().iter().enumerate() {
@@ -183,6 +214,7 @@ pub fn analyze(
         analysis.marks.extend(added);
     }
     // Nur wenn das Modell überhaupt nichts geliefert hat, ist das ein Fehler. Sonst gelten für einzelne Blöcke die festen Regeln.
+    analysis.model_blocks = model_blocks;
     if model_blocks > 0 && analysis.model_failed == model_blocks {
         let why = model_error.unwrap_or_default();
         return Err(Error::msg(format!("{} {why}", tr("Das Sprachmodell hat für kein Stück des Dokuments eine brauchbare Antwort geliefert.", "The language model returned no usable answer for any part of the document.")).trim().to_string()));
@@ -357,6 +389,29 @@ pub fn preview_data_url(pdfium: &Pdfium, source: &Path, page: usize, max_width_p
 #[cfg(test)]
 mod flag_tests {
     use super::*;
+
+    fn analysis() -> Analysis {
+        Analysis { source: PathBuf::new(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, model_blocks: 4, blank_pages: 0 }
+    }
+
+    #[test]
+    fn clean_analysis_has_no_warnings() {
+        assert!(analysis().warnings().is_empty());
+    }
+
+    #[test]
+    fn warnings_cover_model_gaps_textless_pages_and_uncertain_spots() {
+        let mut a = analysis();
+        a.model_failed = 1;
+        a.blank_pages = 2;
+        a.unmatched = 3;
+        assert_eq!(
+            a.warnings(),
+            vec![Warning::ModelNotInvolved { failed: 1, total: 4 }, Warning::PagesWithoutText { pages: 2 }, Warning::UncertainSpots { count: 3 }]
+        );
+        let json = serde_json::to_string(&a.warnings()[0]).unwrap();
+        assert_eq!(json, r#"{"code":"model_not_involved","failed":1,"total":4}"#);
+    }
 
     #[test]
     fn output_name_is_neutral_by_default_and_never_reuses_a_name() {
