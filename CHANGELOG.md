@@ -5,6 +5,7 @@ Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a C
 ## [Unreleased]
 
 ### Fixed
+- Einzahl und Mehrzahl: Bei genau einem Treffer, einer Seite oder einer Datei stehen die Meldungen jetzt in der Einzahl (zum Beispiel „1 Fundstelle ohne Position“ statt „1 Fundstellen …“, „1 finding without position“ statt „1 findings …“), in Deutsch und Englisch.
 - „Schwärzen“ startete nicht, weil das Eingabefeld „Zusätzlich schwärzen“ und der Gemma-Dialog dieselbe Kennung hatten.
 - Unsicher gelesene oder unlesbare Handschrift (orange umrahmt) war nicht schwärzbar und fehlte in der Liste. Solche Stellen sind jetzt eigene Treffer „Handschrift“ in der Seitenliste, vorausgewählt und abwählbar, wie Unterschriften.
 

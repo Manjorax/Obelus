@@ -224,7 +224,7 @@ onJob((e) => {
     case "done":
       finish(reviewCount
         ? (reviewCount === 1 ? t("waiting.one") : t("waiting.many", { n: reviewCount })) + (errorCount ? t("errors.at", { n: errorCount }) : "")
-        : t("processed", { done: doneCount, total: doneCount + errorCount }) + (errorCount ? t("processed.errors", { n: errorCount }) : ""), doneCount > 0);
+        : t("processed", { done: doneCount, total: doneCount + errorCount, n: doneCount + errorCount }) + (errorCount ? t("processed.errors", { n: errorCount }) : ""), doneCount > 0);
       break;
     case "update_progress":
       for (const n of [$("update-result"), els.notice]) if (n.dataset.loading) n.textContent = `${t("update.loading")} ${e.percent} %`;
