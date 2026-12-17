@@ -47,7 +47,7 @@ fn end_to_end() {
     let mut pseudo = Pseudonyms::default();
     let (analysis, outcome) = redact(&pdfium, &off, &none, &fixture("ids.pdf"), out.path(), &Options::default(), &mut pseudo, &cancel, &mut no_progress).unwrap();
     assert!(analysis.marks.len() >= 3, "{:?}", analysis.marks);
-    assert!(outcome.output.file_name().unwrap().to_string_lossy().ends_with("_geschwaerzt.pdf"));
+    assert_eq!(outcome.output.file_name().unwrap().to_string_lossy(), "Obelus_geschwaerzt_001.pdf");
     let img = render(&pdfium, &outcome.output);
     let px = |x: usize, y: usize| img.rgb[(y * img.width as usize + x) * 3];
     for (x, y) in [(111, 51), (55, 121), (144, 168)] {

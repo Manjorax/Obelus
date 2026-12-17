@@ -41,6 +41,8 @@ struct Job {
     terms: Vec<String>,
     searchable: bool,
     mode: Mode,
+    #[serde(default)]
+    keep_name: bool,
     /// true: erst prüfen, dann speichern. false: direkt speichern.
     review: bool,
 }
@@ -53,6 +55,7 @@ struct Review {
     attention: Vec<Attention>,
     unmatched: usize,
     blank_pages: usize,
+    warnings: Vec<redact::Warning>,
 }
 
 /// Protokolldatei `%LOCALAPPDATA%\Obelus\Protokoll\obelus.log`. Enthält nur Programmschritte und
@@ -299,7 +302,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
     let gemma = guarded("Sprachmodell starten", || runtime::start(&server, &model, &cancel))?;
 
     *shared.pseudonyms.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))? = Pseudonyms::default();
-    let options = Options { extra_terms: job.terms.clone(), searchable: job.searchable, mode: job.mode };
+    let options = Options { extra_terms: job.terms.clone(), searchable: job.searchable, mode: job.mode, keep_name: job.keep_name };
     for file in &job.files {
         cancel.check()?;
         let progress = &mut |stage: Stage, page: usize, total: usize| match stage {
@@ -315,7 +318,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
                 continue;
             }
         };
-        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages, "attention": analysis.attention.len()});
+        let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages, "attention": analysis.attention.len(), "warnings": analysis.warnings()});
         if job.review {
             shared.analyses.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?.insert(file.clone(), analysis);
             let mut event = summary;
@@ -379,7 +382,7 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
 fn get_review(state: State<Shared>, path: String) -> Result<Review, String> {
     let map = state.analyses.lock().map_err(|_| tr("Interner Fehler.", "Internal error."))?;
     let a = map.get(&path).ok_or(tr("Diese Datei wurde noch nicht geprüft. Bitte zuerst schwärzen starten.", "This file has not been analyzed yet. Please start redaction first."))?;
-    Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), attention: a.attention.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages })
+    Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), attention: a.attention.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages, warnings: a.warnings() })
 }
 
 #[tauri::command]
@@ -410,6 +413,8 @@ struct ExportRequest {
     marks: Vec<Mark>,
     searchable: bool,
     mode: Mode,
+    #[serde(default)]
+    keep_name: bool,
 }
 
 #[derive(Serialize)]
@@ -428,7 +433,7 @@ async fn export_file(app: AppHandle, request: ExportRequest) -> Result<Exported,
         let o = guarded("Datei speichern", || {
             let ocr = ocr(&app, &shared)?;
             let pdfium = pdfium(&app)?;
-            let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode };
+            let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode, keep_name: request.keep_name };
             let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?;
             redact::export(pdfium, &ocr, Path::new(&request.path), &out_dir, &request.marks, &options, &mut pseudonyms, &Cancel::default(), &mut |_, _, _| {})
         })

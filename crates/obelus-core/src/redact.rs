@@ -29,6 +29,8 @@ pub struct Options {
     pub extra_terms: Vec<String>,
     pub searchable: bool,
     pub mode: Mode,
+    /// false (Standard): neutraler Ausgabename ohne den Originalnamen. true: Originalname plus Zusatz.
+    pub keep_name: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -79,7 +81,38 @@ pub struct Analysis {
     pub unmatched: usize,
     /// Textblöcke, für die das Sprachmodell nichts lieferte (dort gelten nur die festen Regeln).
     pub model_failed: usize,
+    /// Textblöcke, die dem Sprachmodell vorgelegt wurden.
+    pub model_blocks: usize,
     pub blank_pages: usize,
+}
+
+/// Hinweis zu einer Datei, damit sich niemand blind auf „alles gefunden“ verlässt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum Warning {
+    /// Das Sprachmodell war bei `failed` von `total` Textabschnitten nicht beteiligt: dort gelten nur die festen Regeln.
+    ModelNotInvolved { failed: usize, total: usize },
+    /// Seiten ohne erkennbaren Text (leer, oder Texterkennung unsicher): dort kann etwas übersehen worden sein.
+    PagesWithoutText { pages: usize },
+    /// Unsicher gelesene Stellen (Handschrift) und Funde ohne Position.
+    UncertainSpots { count: usize },
+}
+
+impl Analysis {
+    pub fn warnings(&self) -> Vec<Warning> {
+        let mut out = Vec::new();
+        if self.model_failed > 0 {
+            out.push(Warning::ModelNotInvolved { failed: self.model_failed, total: self.model_blocks });
+        }
+        if self.blank_pages > 0 {
+            out.push(Warning::PagesWithoutText { pages: self.blank_pages });
+        }
+        let uncertain = self.attention.len() + self.unmatched;
+        if uncertain > 0 {
+            out.push(Warning::UncertainSpots { count: uncertain });
+        }
+        out
+    }
 }
 
 #[derive(Debug)]
@@ -110,12 +143,22 @@ fn padded_box(mark: &Mark, scale: f32) -> (i64, i64, i64, i64) {
     ((mark.left * scale).floor() as i64 - px, (mark.top * scale).floor() as i64 - py, (mark.right * scale).ceil() as i64 + px, (mark.bottom * scale).ceil() as i64 + py)
 }
 
-/// Freier Ausgabename: `name_geschwaerzt.pdf`, danach `name_geschwaerzt (2).pdf` usw. Legt die Datei an.
-fn reserve_target(dir: &Path, source: &Path, suffix_word: &str) -> Result<PathBuf> {
-    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "datei".into());
-    for n in 1..=10_000 {
+/// Ausgabename. Standard neutral: `Obelus_geschwaerzt_001.pdf`, `…_002.pdf` usw. (der Originalname kann selbst
+/// vertrauliche Angaben enthalten). Mit `keep_name`: `name_geschwaerzt.pdf`, danach `name_geschwaerzt (2).pdf`.
+/// Legt die Datei an, damit kein anderer Lauf denselben Namen bekommt.
+fn candidate_name(source: &Path, suffix_word: &str, keep_name: bool, n: u32) -> String {
+    if keep_name {
+        let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "datei".into());
         let suffix = if n == 1 { String::new() } else { format!(" ({n})") };
-        let candidate = dir.join(format!("{stem}_{suffix_word}{suffix}.pdf"));
+        format!("{stem}_{suffix_word}{suffix}.pdf")
+    } else {
+        format!("Obelus_{suffix_word}_{n:03}.pdf")
+    }
+}
+
+fn reserve_target(dir: &Path, source: &Path, suffix_word: &str, keep_name: bool) -> Result<PathBuf> {
+    for n in 1..=10_000 {
+        let candidate = dir.join(candidate_name(source, suffix_word, keep_name, n));
         match OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(_) => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -141,7 +184,7 @@ pub fn analyze(
         return Err(Error::msg(tr("Die PDF enthält keine Seiten.", "The PDF contains no pages.")));
     }
     let mut detect = |text: &str| -> Result<Vec<Finding>> { detector.detect(text) };
-    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, blank_pages: 0 };
+    let mut analysis = Analysis { source: source.to_path_buf(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, model_blocks: 0, blank_pages: 0 };
     let (mut model_blocks, mut model_error) = (0usize, None::<String>);
     let mut next_id = 1u32;
     for (index, page) in document.pages().iter().enumerate() {
@@ -191,6 +234,7 @@ pub fn analyze(
         analysis.marks.extend(added);
     }
     // Nur wenn das Modell überhaupt nichts geliefert hat, ist das ein Fehler. Sonst gelten für einzelne Blöcke die festen Regeln.
+    analysis.model_blocks = model_blocks;
     if model_blocks > 0 && analysis.model_failed == model_blocks {
         let why = model_error.unwrap_or_default();
         return Err(Error::msg(format!("{} {why}", tr("Das Sprachmodell hat für kein Stück des Dokuments eine brauchbare Antwort geliefert.", "The language model returned no usable answer for any part of the document.")).trim().to_string()));
@@ -325,7 +369,7 @@ pub fn export(
     pdf.finish()?;
     cancel.check()?;
     let word = if options.mode == Mode::Pseudonymize { "pseudonymisiert" } else { "geschwaerzt" };
-    let target = reserve_target(dir, source, word)?;
+    let target = reserve_target(dir, source, word, options.keep_name)?;
     if let Err(e) = temp.persist(&target) {
         let _ = fs::remove_file(&target);
         return Err(Error::msg(format!("Ausgabe nicht speicherbar: {e}")));
@@ -391,6 +435,47 @@ mod pad_tests {
 #[cfg(test)]
 mod flag_tests {
     use super::*;
+
+    fn analysis() -> Analysis {
+        Analysis { source: PathBuf::new(), pages: vec![], marks: vec![], words: vec![], attention: vec![], unmatched: 0, model_failed: 0, model_blocks: 4, blank_pages: 0 }
+    }
+
+    #[test]
+    fn clean_analysis_has_no_warnings() {
+        assert!(analysis().warnings().is_empty());
+    }
+
+    #[test]
+    fn warnings_cover_model_gaps_textless_pages_and_uncertain_spots() {
+        let mut a = analysis();
+        a.model_failed = 1;
+        a.blank_pages = 2;
+        a.unmatched = 3;
+        assert_eq!(
+            a.warnings(),
+            vec![Warning::ModelNotInvolved { failed: 1, total: 4 }, Warning::PagesWithoutText { pages: 2 }, Warning::UncertainSpots { count: 3 }]
+        );
+        let json = serde_json::to_string(&a.warnings()[0]).unwrap();
+        assert_eq!(json, r#"{"code":"model_not_involved","failed":1,"total":4}"#);
+    }
+
+    #[test]
+    fn output_name_is_neutral_by_default_and_never_reuses_a_name() {
+        let src = Path::new("/x/Hans-Peter_Mueller_Diagnose.pdf");
+        assert_eq!(candidate_name(src, "geschwaerzt", false, 1), "Obelus_geschwaerzt_001.pdf");
+        assert_eq!(candidate_name(src, "pseudonymisiert", false, 12), "Obelus_pseudonymisiert_012.pdf");
+        assert_eq!(candidate_name(src, "geschwaerzt", true, 2), "Hans-Peter_Mueller_Diagnose_geschwaerzt (2).pdf");
+        let dir = tempfile::tempdir().unwrap();
+        let a = reserve_target(dir.path(), src, "geschwaerzt", false).unwrap();
+        let b = reserve_target(dir.path(), src, "geschwaerzt", false).unwrap();
+        assert_ne!(a, b);
+        for p in [&a, &b] {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(!name.contains("Mueller") && !name.contains("Diagnose"), "{name}");
+        }
+        let kept = reserve_target(dir.path(), src, "geschwaerzt", true).unwrap();
+        assert!(kept.file_name().unwrap().to_string_lossy().starts_with("Hans-Peter_Mueller"));
+    }
 
     fn rect(l: f32, t: f32, r: f32, b: f32) -> Rect {
         Rect { left: l, top: t, right: r, bottom: b }

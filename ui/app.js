@@ -5,6 +5,7 @@ import { t, resolve, setLanguage, lang } from "./i18n.js";
 const $ = (id) => document.getElementById(id);
 const files = new Map(); // Pfad -> { name, size, pages, state, detail, output }
 let running = false;
+const noticeText = () => t(noticeKey) + (settings.keepName ? " " + t("notice.name") : "");
 let noticeKey = null; // Schlüssel des angezeigten Hinweises, damit er bei Sprachwechsel neu geschrieben wird
 
 const els = {
@@ -16,7 +17,7 @@ const els = {
 // ---- Einstellungen (nur im Speicher; der Schlüssel wird nie abgelegt) ----
 // Einstellungen aus der Zeit vor der Umbenennung (früherer Schlüssel) werden weiter gelesen.
 const stored = JSON.parse(localStorage.getItem("obelus.settings") || localStorage.getItem("schwest.settings") || "{}");
-const settings = { language: "system", terms: "", searchable: false, pseudonymize: false, reviewFirst: true, autoUpdate: true, outDir: "", ...stored };
+const settings = { language: "system", terms: "", searchable: false, pseudonymize: false, keepName: false, reviewFirst: true, autoUpdate: true, outDir: "", ...stored };
 const persist = () => {
   const { ...safe } = settings;
   localStorage.setItem("obelus.settings", JSON.stringify(safe));
@@ -31,7 +32,7 @@ async function applyLanguage() {
 
 /** Nach einem Sprachwechsel: alles neu beschriften, was nicht über data-i18n läuft. */
 function refreshTexts() {
-  if (noticeKey && !els.notice.hidden) els.notice.textContent = t(noticeKey);
+  if (noticeKey && !els.notice.hidden) els.notice.textContent = noticeText();
   render();
   refreshReview();
 }
@@ -42,6 +43,7 @@ function syncForm() {
   $("terms").value = settings.terms;
   $("searchable").checked = settings.searchable;
   $("pseudonymize").checked = settings.pseudonymize;
+  $("keep-name").checked = settings.keepName;
   $("review-first").checked = settings.reviewFirst;
   $("auto-update").checked = settings.autoUpdate;
 }
@@ -52,6 +54,7 @@ function readForm() {
   settings.terms = $("terms").value;
   settings.searchable = $("searchable").checked;
   settings.pseudonymize = $("pseudonymize").checked;
+  settings.keepName = $("keep-name").checked;
   settings.reviewFirst = $("review-first").checked;
   settings.autoUpdate = $("auto-update").checked;
   persist();
@@ -104,6 +107,16 @@ function detailText(f) {
   return t(d.key, d.params);
 }
 
+/** Warnhinweise einer Datei (aus der Analyse), in der Sprache der Oberfläche. */
+function warningTexts(list) {
+  return (list || []).map((w) => {
+    if (w.code === "model_not_involved") return t("warn.model", { n: w.failed, failed: w.failed, total: w.total });
+    if (w.code === "pages_without_text") return t("warn.pages", { n: w.pages });
+    if (w.code === "uncertain_spots") return t("warn.uncertain", { n: w.count });
+    return null;
+  }).filter(Boolean);
+}
+
 function row(path, f) {
   const li = document.createElement("li");
   li.className = "file";
@@ -126,7 +139,11 @@ function row(path, f) {
   const fill = document.createElement("i");
   fill.style.width = `${(f.progress ?? 0) * 100}%`;
   meter.append(fill);
-  li.append(name, state, actions, detail, meter);
+  const notes = warningTexts(f.warnings);
+  if (notes.length) {
+    const warn = Object.assign(document.createElement("span"), { className: "warn", textContent: `${t("warn.prefix")} ${notes.join(" · ")}` });
+    li.append(name, state, actions, detail, warn, meter);
+  } else li.append(name, state, actions, detail, meter);
   return li;
 }
 function button(text, kind, onClick, label) {
@@ -174,7 +191,7 @@ async function start() {
   const terms = settings.terms.split(",").map((t) => t.trim()).filter(Boolean);
   try {
     await call("start_job", { job: {
-      files: todo, out_dir: settings.outDir, terms, searchable: settings.searchable,
+      files: todo, out_dir: settings.outDir, terms, searchable: settings.searchable, keep_name: settings.keepName,
       mode: settings.pseudonymize ? "pseudonymize" : "redact", review: settings.reviewFirst,
     } });
   } catch (error) {
@@ -190,7 +207,7 @@ function finish(text, ok = false) {
   if (ok) {
     els.notice.hidden = false;
     noticeKey = "notice.check";
-    els.notice.textContent = t(noticeKey);
+    els.notice.textContent = noticeText();
   }
 }
 
@@ -207,12 +224,12 @@ onJob((e) => {
       break;
     case "analyzed":
       reviewCount++;
-      Object.assign(f, { state: "review", progress: 1, detail: summaryText(e, "found.review") });
+      Object.assign(f, { state: "review", progress: 1, warnings: e.warnings || [], detail: summaryText(e, "found.review") });
       els.progress.value = doneCount + errorCount + reviewCount;
       break;
     case "ok": {
       doneCount++;
-      Object.assign(f, { state: "done", output: e.output, progress: 1, detail: summaryText(e, settings.pseudonymize ? "tail.pseudo" : "tail.redact") });
+      Object.assign(f, { state: "done", output: e.output, progress: 1, warnings: e.warnings || [], detail: summaryText(e, settings.pseudonymize ? "tail.pseudo" : "tail.redact") });
       els.progress.value = doneCount + errorCount + reviewCount;
       break;
     }
@@ -356,13 +373,13 @@ async function exportMarks(path, marks) {
   Object.assign(f, { state: "work", detail: { key: "writing" }, progress: 0.5 });
   render();
   try {
-    const out = await call("export_file", { request: { path, out_dir: settings.outDir, marks, searchable: settings.searchable,
+    const out = await call("export_file", { request: { path, out_dir: settings.outDir, marks, searchable: settings.searchable, keep_name: settings.keepName,
       mode: settings.pseudonymize ? "pseudonymize" : "redact" } });
     Object.assign(f, { state: "done", output: out.output, progress: 1, detail: { key: "saved", params: { n: out.areas, tail: settings.pseudonymize ? "tail.pseudo" : "tail.redact" } } });
     say(t("saved.status", { name: f.name }));
     els.notice.hidden = false;
     noticeKey = "saved.notice";
-    els.notice.textContent = t(noticeKey);
+    els.notice.textContent = noticeText();
   } catch (error) {
     Object.assign(f, { state: "review", detail: { key: "save.failed", params: { error } } });
     throw error;

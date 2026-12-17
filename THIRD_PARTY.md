@@ -32,9 +32,6 @@ Rust-Bibliotheken (erzeugt von `scripts/gen_crate_licenses.py` beim Bauen).
   [microsoft/trocr-small-handwritten](https://huggingface.co/microsoft/trocr-small-handwritten) (MIT) und feinabgestimmt auf
   [fhswf/german_handwriting](https://huggingface.co/datasets/fhswf/german_handwriting) (AFL-3.0). Obelus wandelt es mit
   `scripts/export_hand_model.py` in ONNX um (int8) und legt einen Lizenzhinweis daneben.
-- Die OCR-Modelle von ocrs wurden laut Projekt auf offenen Datensätzen
-  trainiert, darunter HierText (CC BY-SA 4.0). Eine eigene Lizenzdatei für die
-  Modelle nennt das Projekt nicht (Stand der Prüfung).
 - Das separat von Hugging Face heruntergeladene Gemma-Modell unterliegt
   den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
   Obelus liefert die Modelldatei nicht selbst aus. Sie wird nach ausdrücklicher Zustimmung zu den

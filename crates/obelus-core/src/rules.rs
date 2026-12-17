@@ -478,6 +478,11 @@ mod tests {
     use super::*;
     use crate::geom::Segment;
 
+    #[test]
+    fn all_fixed_patterns_compile() {
+        assert!(patterns().len() >= 8);
+    }
+
     fn line(words: &[&str]) -> Vec<Segment> {
         words
             .iter()

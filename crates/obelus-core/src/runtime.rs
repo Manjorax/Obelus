@@ -203,17 +203,8 @@ fn healthy(port: u16) -> bool {
 
 fn random_key() -> Result<String> {
     let mut bytes = [0u8; 24];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .or_else(|_| {
-            // Windows: Zufall aus mehreren Zeit- und Adressquellen mischen, ohne zusätzliche Abhängigkeit.
-            let mut h = Sha256::new();
-            h.update(format!("{:?}{:?}", Instant::now(), std::time::SystemTime::now()).as_bytes());
-            h.update(std::process::id().to_le_bytes());
-            h.update((&bytes as *const _ as usize).to_le_bytes());
-            bytes.copy_from_slice(&h.finalize()[..24]);
-            Ok::<(), std::io::Error>(())
-        })?;
+    // Betriebssystem-Zufall (Linux getrandom, Windows BCryptGenRandom, macOS getentropy), kein Ersatzverfahren.
+    getrandom::fill(&mut bytes).map_err(|e| Error::msg(format!("Zufallsquelle des Betriebssystems nicht verfügbar: {e}")))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -277,6 +268,15 @@ mod tests {
 
     fn hex(data: &[u8]) -> String {
         Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn api_key_comes_from_os_rng() {
+        let a = random_key().unwrap();
+        let b = random_key().unwrap();
+        assert_eq!(a.len(), 48);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
     }
 
     #[test]

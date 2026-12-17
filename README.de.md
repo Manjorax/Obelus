@@ -56,7 +56,7 @@ _Vorschau der Oberfläche mit erfundenen Beispieldaten._
 - **Dauerhafte Schwärzung:** Die Ausgabe enthält nur neu erzeugte Seitenbilder. Der geschwärzte Inhalt ist nicht mehr im PDF enthalten.
 - **Lokal zuerst:** Nach dem einmaligen Modell-Download arbeitet Obelus offline.
 - **Deutsch und Englisch:** Die Oberfläche folgt der Systemsprache und lässt sich in den Einstellungen umstellen. Die festen Regeln decken deutsche und englische Formate ab (britische und US-Anschriften, Postleitzahlen, Daten mit Monatsnamen, National-Insurance- und Social-Security-Nummern, Telefonnummern); wie gut das funktioniert, steht in [docs/TESTS.md](docs/TESTS.md) und in den [Grenzen](#grenzen-und-verantwortung).
-- **Originale bleiben unverändert:** Ergebnisse landen als `*_geschwaerzt.pdf` in einem eigenen Ausgabeordner.
+- **Originale bleiben unverändert:** Ergebnisse landen in einem eigenen Ausgabeordner mit neutralem Namen wie `Obelus_geschwaerzt_001.pdf`, weil schon der Originalname vertrauliche Angaben verraten kann. Eine Einstellung behält stattdessen den Originalnamen.
 
 ## Installation
 
@@ -119,7 +119,7 @@ Obelus lädt beim ersten Start das Sprachmodell Gemma 3 herunter. Dafür gelten 
 
 ## Technik
 
-Obelus ist in Rust geschrieben (Tauri 2, PDFium, ocrs, mitgeliefertes llama.cpp mit Gemma 3) und ohne Ollama oder eigenen Endpunkt sofort einsatzbereit. Begründung und offene Punkte stehen in [docs/TECHSTACK.md](docs/TECHSTACK.md).
+Obelus ist in Rust geschrieben (Tauri 2, PDFium, PaddleOCR über ONNX Runtime, mitgeliefertes llama.cpp mit Gemma 3) und ohne Ollama oder eigenen Endpunkt sofort einsatzbereit. Begründung und offene Punkte stehen in [docs/TECHSTACK.md](docs/TECHSTACK.md).
 
 ## Bei Problemen
 
@@ -127,7 +127,7 @@ Obelus schreibt ein Protokoll mit Programmschritten und Fehlern, aber ohne Datei
 
 ## Updates
 
-Obelus kann nach einer neueren Version suchen (Einstellungen → „Auf Update prüfen“) und tut das auf Wunsch beim Start. Dafür fragt es die öffentliche Release-Angabe bei GitHub ab. Es werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst mit der IP-Adresse. Bei einer neuen Version erscheint ein Hinweis. **Jetzt aktualisieren** lädt den Installer von GitHub (nur aus diesem Projekt), vergleicht ihn mit der im Release mitveröffentlichten SHA-256-Prüfsumme, startet ihn und beendet Obelus. Ohne Prüfsumme im Release oder bei einem Fehler bleibt der Link zur Download-Seite. Es gibt kein Hintergrund-Update: Es passiert nur auf Ihren Klick. Die Prüfsumme schützt vor beschädigten Downloads, sie ist aber keine digitale Signatur. Die Suche beim Start lässt sich in den Einstellungen abschalten.
+Obelus kann nach einer neueren Version suchen (Einstellungen → „Auf Update prüfen“) und tut das auf Wunsch beim Start. Dafür fragt es die öffentliche Release-Angabe bei GitHub ab. Es werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst mit der IP-Adresse. Bei einer neuen Version erscheint ein Hinweis. **Jetzt aktualisieren** lädt den Installer von GitHub (nur aus diesem Projekt), vergleicht ihn mit der im Release mitveröffentlichten SHA-256-Prüfsumme, startet ihn und beendet Obelus. Ohne Prüfsumme im Release oder bei einem Fehler bleibt der Link zur Download-Seite. Es gibt kein Hintergrund-Update: Es passiert nur auf Ihren Klick. Die Prüfsumme schützt vor beschädigten Downloads, sie ist aber keine digitale Signatur: Sie liegt im selben Release wie der Installer und hilft daher nicht, falls das Release selbst ausgetauscht würde. Jedes Release nennt die Prüfsumme deshalb zusätzlich in den Release-Notes und enthält einen GitHub-Herkunftsnachweis (Build-Attestation), der den Installer an Quell-Commit und Build-Lauf bindet; prüfbar mit `gh attestation verify Obelus-Setup.exe -R Manjorax/Obelus`. Der Installer ist nicht Code-signiert, deshalb kann Windows SmartScreen vor einem unbekannten Herausgeber warnen. Die Suche beim Start lässt sich in den Einstellungen abschalten.
 
 ## Versionen
 
