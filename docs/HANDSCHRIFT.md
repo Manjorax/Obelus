@@ -68,3 +68,7 @@ Alle auf derselben CPU (4 Kerne) mit denselben Proben.
 ## Modell erzeugen
 
 Das Modell ist nicht im Repo. `python scripts/export_hand_model.py` lädt EpsilonGreedy/TrOCR_small_german_handwritten (AFL-3.0), wandelt es in ONNX um, quantisiert auf int8 und schreibt nach `src-tauri/resources/ocr/hand` (benötigt einmalig torch und transformers). `scripts/fetch_assets.py` lädt stattdessen die fertigen Dateien (`hand-model-1.zip` samt `.sha256`, Anhang des Releases `hand-model-1`; den Release erzeugt der Workflow „Handschriftmodell“, einmal starten unter Actions); `--no-hand` lässt sie weg.
+
+## Fotos statt Dokumente
+
+Die Tintensuche (`ink.rs`) läuft nur auf Seiten, die wie ein Dokument aussehen: mindestens 55 % der Pixel müssen hell (alle Kanäle ≥ 200) und kaum farbig sein. Bei einem Foto, etwa einer Häuserzeile, hat die Suche sonst Fenster und Äste als „Unterschrift“ vorgeschlagen. Ein Regressionstest (`photo_with_windows_is_not_a_document`) bildet so ein Foto nach. Messung danach unverändert: 52 von 52 Unterschriften auf den Formularseiten gefunden.
