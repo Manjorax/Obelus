@@ -2069,6 +2069,7 @@ dependencies = [
  "ab_glyph",
  "base64 0.22.1",
  "fancy-regex",
+ "getrandom 0.3.4",
  "jpeg-encoder",
  "ort",
  "pdfium-render",
