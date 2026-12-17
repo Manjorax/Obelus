@@ -96,6 +96,29 @@ fn guarded<T>(step: &str, work: impl FnOnce() -> Result<T, Error>) -> Result<T, 
     }
 }
 
+/// Fragt die neueste veröffentlichte Version ab. Gibt nur Versionsangaben zurück.
+#[tauri::command]
+async fn check_update() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        log("Update-Abfrage");
+        let u = guarded("Update prüfen", || schwest_core::update::check(env!("CARGO_PKG_VERSION"), schwest_core::update::LATEST_URL))?;
+        Ok(json!({"current": u.current, "latest": u.latest, "newer": u.newer, "page": u.page}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e: Error| e.to_string())
+}
+
+/// Öffnet eine Seite dieses Projekts im Browser (andere Adressen werden abgelehnt).
+#[tauri::command]
+fn open_release_page(url: String) -> Result<(), String> {
+    if !url.starts_with(schwest_core::update::PAGE_PREFIX) {
+        return Err("Diese Adresse darf nicht geöffnet werden.".into());
+    }
+    let (program, args): (&str, Vec<&str>) = if cfg!(windows) { ("explorer", vec![&url]) } else if cfg!(target_os = "macos") { ("open", vec![&url]) } else { ("xdg-open", vec![&url]) };
+    std::process::Command::new(program).args(args).spawn().map(|_| ()).map_err(|e| format!("Öffnen fehlgeschlagen: {e}"))
+}
+
 #[tauri::command]
 fn open_log() -> Result<(), String> {
     let dir = log_dir();
@@ -387,7 +410,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job, open_log,
+            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job, open_log, check_update, open_release_page,
             get_review, preview_page, search_marks, export_file
         ])
         .run(tauri::generate_context!())

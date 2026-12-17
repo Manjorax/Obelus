@@ -131,6 +131,13 @@
       <label class="choice single"><input type="checkbox" id="review-first" checked>
         <span><b>Vor dem Speichern prüfen</b><small>Sie sehen alle Stellen, können Treffer entfernen und weitere ergänzen.</small></span></label>
 
+      <label class="choice single"><input type="checkbox" id="auto-update" checked>
+        <span><b>Beim Start nach Updates suchen</b><small>Schwest fragt dann bei GitHub an, ob eine neuere Version vorliegt. Dabei werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst (mit Ihrer IP-Adresse). Aus: Schwest bleibt komplett offline, bis das Sprachmodell geladen wird.</small></span></label>
+      <div class="field">
+        <button class="ghost" id="check-update" type="button">Auf Update prüfen</button>
+        <p class="hint" id="update-result" role="status" aria-live="polite"></p>
+      </div>
+
       <label class="choice single"><input type="checkbox" id="searchable">
         <span><b>Ergebnis durchsuchbar machen</b><small>Schwest liest die fertig geschwärzten Seiten erneut und legt unsichtbaren Text darunter. Dauert etwas länger.</small></span></label>
 

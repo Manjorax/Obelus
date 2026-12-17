@@ -13,7 +13,7 @@ const els = {
 
 // ---- Einstellungen (nur im Speicher; der Schlüssel wird nie abgelegt) ----
 const stored = JSON.parse(localStorage.getItem("schwest.settings") || "{}");
-const settings = { terms: "", searchable: false, pseudonymize: false, reviewFirst: true, outDir: "", ...stored };
+const settings = { terms: "", searchable: false, pseudonymize: false, reviewFirst: true, autoUpdate: true, outDir: "", ...stored };
 const persist = () => {
   const { ...safe } = settings;
   localStorage.setItem("schwest.settings", JSON.stringify(safe));
@@ -25,6 +25,7 @@ function syncForm() {
   $("searchable").checked = settings.searchable;
   $("pseudonymize").checked = settings.pseudonymize;
   $("review-first").checked = settings.reviewFirst;
+  $("auto-update").checked = settings.autoUpdate;
 }
 function readForm() {
   settings.outDir = $("out-dir").value.trim();
@@ -32,6 +33,7 @@ function readForm() {
   settings.searchable = $("searchable").checked;
   settings.pseudonymize = $("pseudonymize").checked;
   settings.reviewFirst = $("review-first").checked;
+  settings.autoUpdate = $("auto-update").checked;
   persist();
 }
 
@@ -212,6 +214,28 @@ $("pick-folder").addEventListener("click", guard(async () => add(await call("pic
 $("clear").addEventListener("click", () => { files.clear(); els.notice.hidden = true; say("Bereit."); render(); });
 els.start.addEventListener("click", () => { resetCounters(); start(); });
 els.cancel.addEventListener("click", () => { call("cancel_job"); els.cancel.disabled = true; say("Wird nach dem aktuellen Schritt beendet …"); });
+/** Fragt nach einer neueren Version. Bei „stumm“ erscheint nur ein Hinweis, wenn es eine gibt. */
+async function checkUpdate(silent) {
+  const out = $("update-result");
+  if (!silent) out.textContent = "Wird geprüft …";
+  try {
+    const u = await call("check_update");
+    if (u.newer) {
+      out.textContent = `Version ${u.latest} ist verfügbar (installiert: ${u.current}). `;
+      out.append(button("Download-Seite öffnen", "link", () => call("open_release_page", { url: u.page })));
+      if (silent) {
+        els.notice.hidden = false;
+        els.notice.textContent = `Neue Version ${u.latest} verfügbar (installiert: ${u.current}). `;
+        els.notice.append(button("Zur Download-Seite", "link", () => call("open_release_page", { url: u.page })));
+      }
+    } else if (!silent) {
+      out.textContent = `Schwest ist aktuell (Version ${u.current}).`;
+    }
+  } catch (error) {
+    if (!silent) out.textContent = String(error);
+  }
+}
+$("check-update").addEventListener("click", () => checkUpdate(false));
 $("open-settings").addEventListener("click", () => { syncForm(); els.dialog.showModal(); });
 $("settings-form").addEventListener("submit", readForm);
 $("pick-out").addEventListener("click", guard(async () => { const dir = await call("pick_output_dir"); if (dir) $("out-dir").value = dir; }));
@@ -264,3 +288,4 @@ async function saveNow(path) {
 els.saveAll.addEventListener("click", async () => {
   for (const [path, f] of [...files]) if (f.state === "review") await saveNow(path);
 });
+if (settings.autoUpdate) setTimeout(() => checkUpdate(true), 1500);

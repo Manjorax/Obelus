@@ -97,3 +97,7 @@ Schwest ist in Rust geschrieben (Tauri 2, PDFium, ocrs, mitgeliefertes llama.cpp
 ## Bei Problemen
 
 Schwest schreibt ein Protokoll mit Programmschritten und Fehlern, aber ohne Dateinamen oder Inhalte, nach `%LOCALAPPDATA%\Schwest\Protokoll\schwest.log`. In der App öffnet **Protokoll öffnen** den Ordner. Bei einem Absturz ohne Meldung hilft zusätzlich die Windows-Ereignisanzeige (Windows-Protokolle, Anwendung, Quelle „Application Error“) mit dem fehlerhaften Modul und dem Ausnahmecode.
+
+## Updates
+
+Schwest kann nach einer neueren Version suchen (Einstellungen → „Auf Update prüfen“) und tut das auf Wunsch beim Start. Dafür fragt es die öffentliche Release-Angabe bei GitHub ab. Es werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst mit der IP-Adresse. Installiert wird nichts automatisch: Bei einer neuen Version erscheint ein Hinweis mit Link zur Download-Seite. Die Suche beim Start lässt sich in den Einstellungen abschalten.
