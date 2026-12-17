@@ -131,7 +131,7 @@ function renderList() {
   const unclear = [hand && t("sum.hand", { n: hand }),
     state.data.unmatched && t("sum.model", { n: state.data.unmatched }),
     state.data.blank_pages && t("sum.blank", { n: state.data.blank_pages })].filter(Boolean);
-  $("review-summary").textContent = `${t("sum.review", { on: activeCount(), total: sorted.length, verb })}${unclear.length ? " " + unclear.join(", ") + "." : ""}`;
+  $("review-summary").textContent = `${t("sum.review", { on: activeCount(), total: sorted.length, n: sorted.length, verb })}${unclear.length ? " " + unclear.join(", ") + "." : ""}`;
   $("review-save").disabled = state.saving;
   const items = sorted.map((m) => {
     const id = `mk-${m.id}`;

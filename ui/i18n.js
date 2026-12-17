@@ -86,14 +86,19 @@ const de = {
   "waiting.one": "1 Datei wartet auf Ihre Prüfung.", "waiting.many": "{n} Dateien warten auf Ihre Prüfung.",
   "errors.at": " Fehler bei {n}.",
   "processed": "{done} von {total} Dateien bearbeitet.",
+  "processed.one": "{done} von 1 Datei bearbeitet.",
   "processed.errors": " Mit Fehlern bei {n}.",
   "update.loading": "Neue Version wird geladen …",
   "cancelled": "Abgebrochen. Fertige Dateien bleiben erhalten.",
   "setup.failed": "Einrichtung fehlgeschlagen: {message}",
   "sum.areas": "{n} Stellen {tail}",
+  "sum.areas.one": "1 Stelle {tail}",
   "sum.unmatched": "{n} Fundstellen ohne Position",
+  "sum.unmatched.one": "1 Fundstelle ohne Position",
   "sum.blank": "{n} Seiten ohne erkannten Text",
+  "sum.blank.one": "1 Seite ohne erkannten Text",
   "sum.attention": "{n} unsicher gelesene Stellen (Handschrift?)",
+  "sum.attention.one": "1 unsicher gelesene Stelle (Handschrift?)",
   "cancelling": "Wird nach dem aktuellen Schritt beendet …",
   "whatsnew": "Was ist neu",
   "version": "Version {v}",
@@ -107,6 +112,7 @@ const de = {
   "update.starting": "Der Installer startet. Obelus beendet sich jetzt.",
   "writing": "Wird geschrieben …",
   "saved.detail": "{n} Stellen {tail}",
+  "saved.detail.one": "1 Stelle {tail}",
   "saved.status": "{name} gespeichert.",
   "saved.notice": "Bitte prüfen Sie die gespeicherte Datei, bevor Sie sie weitergeben.",
   "save.failed": "Speichern fehlgeschlagen: {error}",
@@ -131,9 +137,12 @@ const de = {
   "mark.meta": "{kind} · Seite {page}",
   "list.none": "Keine Stellen gefunden. Ergänzen Sie Stellen per Klick, Rechteck oder Suche.",
   "sum.review": "{on} von {total} Stellen werden {verb}.",
+  "sum.review.one": "{on} von 1 Stelle wird {verb}.",
   "sum.hand": "{n} davon unsicher gelesene Handschrift (vorausgewählt): bitte prüfen und bei Bedarf abwählen",
   "sum.model": "{n} Modellfunde ohne Position",
+  "sum.model.one": "1 Modellfund ohne Position",
   "term.added": "{n} Stellen für „{term}“ ergänzt. ",
+  "term.added.one": "1 Stelle für „{term}“ ergänzt. ",
   "term.none": "Keine weiteren Treffer für „{term}“.",
 };
 
@@ -221,14 +230,19 @@ const en = {
   "waiting.one": "1 file is waiting for your review.", "waiting.many": "{n} files are waiting for your review.",
   "errors.at": " Errors in {n}.",
   "processed": "{done} of {total} files processed.",
+  "processed.one": "{done} of 1 file processed.",
   "processed.errors": " Errors in {n}.",
   "update.loading": "Downloading the new version …",
   "cancelled": "Cancelled. Finished files are kept.",
   "setup.failed": "Setup failed: {message}",
   "sum.areas": "{n} spots {tail}",
+  "sum.areas.one": "1 spot {tail}",
   "sum.unmatched": "{n} findings without position",
+  "sum.unmatched.one": "1 finding without position",
   "sum.blank": "{n} pages without recognized text",
+  "sum.blank.one": "1 page without recognized text",
   "sum.attention": "{n} spots read with low confidence (handwriting?)",
+  "sum.attention.one": "1 spot read with low confidence (handwriting?)",
   "cancelling": "Stopping after the current step …",
   "whatsnew": "What's new",
   "version": "Version {v}",
@@ -242,6 +256,7 @@ const en = {
   "update.starting": "The installer is starting. Obelus is closing now.",
   "writing": "Writing …",
   "saved.detail": "{n} spots {tail}",
+  "saved.detail.one": "1 spot {tail}",
   "saved.status": "{name} saved.",
   "saved.notice": "Please check the saved file before you pass it on.",
   "save.failed": "Saving failed: {error}",
@@ -265,9 +280,13 @@ const en = {
   "mark.meta": "{kind} · page {page}",
   "list.none": "No spots found. Add spots by clicking, dragging a rectangle or searching.",
   "sum.review": "{on} of {total} spots will be {verb}.",
+  "sum.review.one": "{on} of 1 spot will be {verb}.",
   "sum.hand": "{n} of them are handwriting read with low confidence (preselected): please check and deselect if needed",
+  "sum.hand.one": "1 of them is handwriting read with low confidence (preselected): please check and deselect if needed",
   "sum.model": "{n} model findings without position",
+  "sum.model.one": "1 model finding without position",
   "term.added": "{n} spots added for “{term}”. ",
+  "term.added.one": "1 spot added for “{term}”. ",
   "term.none": "No further matches for “{term}”.",
 };
 
@@ -282,7 +301,9 @@ export function resolve(choice, system = navigator.language || "de") {
 export const lang = () => current;
 
 export function t(key, params = {}) {
-  const text = dict[current][key] ?? dict.de[key] ?? key;
+  // Bei genau einem Element (n === 1) gilt, falls vorhanden, die Einzahl-Fassung „<Schlüssel>.one“.
+  const one = params.n === 1 ? dict[current][`${key}.one`] ?? dict.de[`${key}.one`] : undefined;
+  const text = one ?? dict[current][key] ?? dict.de[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (_, k) => (k in params ? params[k] : `{${k}}`));
 }
 
