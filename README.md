@@ -15,23 +15,13 @@
 
 </div>
 
-<!--
-  Platzhalter für die Hero-Animation (kurzes GIF oder MP4, ca. 10 bis 20 Sekunden):
-  PDF hineinziehen, Prüfansicht, Speichern. Datei: docs/screenshots/demo.gif
-  Sobald sie existiert, diesen Kommentar durch die folgende Zeile ersetzen:
-  ![Schwest in Aktion: PDF hineinziehen, prüfen, speichern](docs/screenshots/demo.gif)
--->
+<!-- TODO: Demo-Animation docs/screenshots/demo.gif (ca. 900 px breit, unter 5 MB) -->
 
 ![Schwest Startansicht](docs/screenshots/start.png)
 
 _Vorschau der Oberfläche mit Beispieldaten._
 
-<!--
-  Platzhalter für die Prüfansicht (Screenshot mit erfundenen Beispieldaten): docs/screenshots/pruefansicht.png
-  Zeigt die Seitenliste mit Treffern, gelb gestrichelten Handschrift-Markierungen und der Vorschau.
-  Danach hier einfügen:
-  ![Prüfansicht mit Treffern und Handschrift-Markierungen](docs/screenshots/pruefansicht.png)
--->
+<!-- TODO: Screenshot der Prüfansicht docs/screenshots/pruefansicht.png -->
 
 ## Warum Schwest?
 
