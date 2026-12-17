@@ -192,6 +192,9 @@ onJob((e) => {
         ? `${reviewCount} ${reviewCount === 1 ? "Datei wartet" : "Dateien warten"} auf Ihre Prüfung.${errorCount ? " Fehler bei " + errorCount + "." : ""}`
         : `${doneCount} von ${doneCount + errorCount} Dateien bearbeitet.${errorCount ? " Mit Fehlern bei " + errorCount + "." : ""}`, doneCount > 0);
       break;
+    case "update_progress":
+      for (const t of [$("update-result"), els.notice]) if (t.textContent.startsWith("Neue Version wird geladen")) t.textContent = `Neue Version wird geladen … ${e.percent} %`;
+      break;
     case "cancelled": finish("Abgebrochen. Fertige Dateien bleiben erhalten."); break;
     case "blocked": finish(`Einrichtung fehlgeschlagen: ${e.message}`); break;
   }
@@ -222,11 +225,15 @@ async function checkUpdate(silent) {
     const u = await call("check_update");
     if (u.newer) {
       out.textContent = `Version ${u.latest} ist verfügbar (installiert: ${u.current}). `;
-      out.append(button("Download-Seite öffnen", "link", () => call("open_release_page", { url: u.page })));
+      const actions = (target) => {
+        if (u.installer && u.checksum) target.append(button("Jetzt aktualisieren", "primary", () => installUpdate(u, target), "Neue Version laden, prüfen und installieren"));
+        target.append(button("Download-Seite öffnen", "link", () => call("open_release_page", { url: u.page })));
+      };
+      actions(out);
       if (silent) {
         els.notice.hidden = false;
         els.notice.textContent = `Neue Version ${u.latest} verfügbar (installiert: ${u.current}). `;
-        els.notice.append(button("Zur Download-Seite", "link", () => call("open_release_page", { url: u.page })));
+        actions(els.notice);
       }
     } else if (!silent) {
       out.textContent = `Schwest ist aktuell (Version ${u.current}).`;
@@ -235,6 +242,18 @@ async function checkUpdate(silent) {
     if (!silent) out.textContent = String(error);
   }
 }
+/** Lädt die neue Version, prüft die Prüfsumme, startet den Installer und beendet Schwest. */
+async function installUpdate(u, target) {
+  target.textContent = "Neue Version wird geladen … 0 %";
+  try {
+    await call("install_update", { installer: u.installer, checksum: u.checksum });
+    target.textContent = "Der Installer startet. Schwest beendet sich jetzt.";
+  } catch (error) {
+    target.textContent = `${String(error)} `;
+    target.append(button("Download-Seite öffnen", "link", () => call("open_release_page", { url: u.page })));
+  }
+}
+
 $("check-update").addEventListener("click", () => checkUpdate(false));
 $("open-settings").addEventListener("click", () => { syncForm(); els.dialog.showModal(); });
 $("settings-form").addEventListener("submit", readForm);

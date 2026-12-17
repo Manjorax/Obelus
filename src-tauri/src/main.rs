@@ -102,11 +102,39 @@ async fn check_update() -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
         log("Update-Abfrage");
         let u = guarded("Update prüfen", || schwest_core::update::check(env!("CARGO_PKG_VERSION"), schwest_core::update::LATEST_URL))?;
-        Ok(json!({"current": u.current, "latest": u.latest, "newer": u.newer, "page": u.page}))
+        Ok(json!({"current": u.current, "latest": u.latest, "newer": u.newer, "page": u.page, "installer": u.installer.as_ref().map(|i| i.0.clone()), "checksum": u.installer.as_ref().map(|i| i.1.clone())}))
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e: Error| e.to_string())
+}
+
+/// Lädt den neuen Installer (nur von diesem Projekt auf GitHub), prüft die SHA-256-Summe,
+/// startet ihn und beendet Schwest, damit der Installer die Dateien ersetzen kann.
+#[tauri::command]
+async fn install_update(app: AppHandle, state: State<'_, Shared>, installer: String, checksum: String) -> Result<(), String> {
+    let prefix = schwest_core::update::PAGE_PREFIX;
+    if !installer.starts_with(prefix) || !checksum.starts_with(prefix) || !installer.ends_with(schwest_core::update::INSTALLER_NAME) {
+        return Err("Diese Adresse darf nicht geladen werden.".into());
+    }
+    if *state.busy.lock().map_err(|_| "Interner Fehler.")? {
+        return Err("Es läuft gerade ein Auftrag. Bitte warten Sie, bis er fertig ist.".into());
+    }
+    let handle = app.clone();
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        log("Update wird geladen");
+        let dir = std::env::temp_dir().join("Schwest-Update");
+        guarded("Update laden", || {
+            schwest_core::update::download_installer(&dir, &installer, &checksum, &Cancel::default(), &mut |percent| emit(&handle, json!({"kind": "update_progress", "percent": percent})))
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    log("Update geladen und geprüft, Installer wird gestartet");
+    std::process::Command::new(&path).spawn().map_err(|e| format!("Der Installer ließ sich nicht starten: {e}"))?;
+    app.exit(0);
+    Ok(())
 }
 
 /// Öffnet eine Seite dieses Projekts im Browser (andere Adressen werden abgelehnt).
@@ -410,7 +438,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job, open_log, check_update, open_release_page,
+            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job, open_log, check_update, install_update, open_release_page,
             get_review, preview_page, search_marks, export_file
         ])
         .run(tauri::generate_context!())

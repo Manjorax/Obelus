@@ -100,7 +100,7 @@ Schwest schreibt ein Protokoll mit Programmschritten und Fehlern, aber ohne Date
 
 ## Updates
 
-Schwest kann nach einer neueren Version suchen (Einstellungen → „Auf Update prüfen“) und tut das auf Wunsch beim Start. Dafür fragt es die öffentliche Release-Angabe bei GitHub ab. Es werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst mit der IP-Adresse. Installiert wird nichts automatisch: Bei einer neuen Version erscheint ein Hinweis mit Link zur Download-Seite. Die Suche beim Start lässt sich in den Einstellungen abschalten.
+Schwest kann nach einer neueren Version suchen (Einstellungen → „Auf Update prüfen“) und tut das auf Wunsch beim Start. Dafür fragt es die öffentliche Release-Angabe bei GitHub ab. Es werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst mit der IP-Adresse. Bei einer neuen Version erscheint ein Hinweis. **Jetzt aktualisieren** lädt den Installer von GitHub (nur aus diesem Projekt), vergleicht ihn mit der im Release mitveröffentlichten SHA-256-Prüfsumme, startet ihn und beendet Schwest. Ohne Prüfsumme im Release oder bei einem Fehler bleibt der Link zur Download-Seite. Es gibt kein Hintergrund-Update: Es passiert nur auf Ihren Klick. Die Prüfsumme schützt vor beschädigten Downloads, sie ist aber keine digitale Signatur. Die Suche beim Start lässt sich in den Einstellungen abschalten.
 
 ## Versionen
 
