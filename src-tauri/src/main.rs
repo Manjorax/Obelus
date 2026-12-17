@@ -102,7 +102,7 @@ async fn check_update() -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
         log("Update-Abfrage");
         let u = guarded("Update prüfen", || schwest_core::update::check(env!("CARGO_PKG_VERSION"), schwest_core::update::LATEST_URL))?;
-        Ok(json!({"current": u.current, "latest": u.latest, "newer": u.newer, "page": u.page, "installer": u.installer.as_ref().map(|i| i.0.clone()), "checksum": u.installer.as_ref().map(|i| i.1.clone())}))
+        Ok(json!({"current": u.current, "latest": u.latest, "newer": u.newer, "page": u.page, "installer": u.installer.as_ref().map(|i| i.0.clone()), "checksum": u.installer.as_ref().map(|i| i.1.clone()), "notes": u.notes.iter().map(|(v, b)| json!({"version": v, "body": b})).collect::<Vec<_>>()}))
     })
     .await
     .map_err(|e| e.to_string())?

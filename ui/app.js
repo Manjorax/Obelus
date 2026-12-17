@@ -217,6 +217,37 @@ $("pick-folder").addEventListener("click", guard(async () => add(await call("pic
 $("clear").addEventListener("click", () => { files.clear(); els.notice.hidden = true; say("Bereit."); render(); });
 els.start.addEventListener("click", () => { resetCounters(); start(); });
 els.cancel.addEventListener("click", () => { call("cancel_job"); els.cancel.disabled = true; say("Wird nach dem aktuellen Schritt beendet …"); });
+/** „Was ist neu“: Release-Notes als einfache Liste (nur Text, kein HTML aus der Quelle). */
+function renderNotes(target, notes) {
+  if (!notes?.length) return;
+  const details = document.createElement("details");
+  details.className = "whatsnew";
+  const summary = document.createElement("summary");
+  summary.textContent = "Was ist neu";
+  details.append(summary);
+  for (const { version, body } of notes) {
+    const h = document.createElement("h3");
+    h.textContent = `Version ${version}`;
+    details.append(h);
+    let list = null;
+    for (const raw of body.split("\n")) {
+      const line = raw.trim();
+      if (!line) { list = null; continue; }
+      if (line.startsWith("- ")) {
+        if (!list) details.append((list = document.createElement("ul")));
+        list.append(Object.assign(document.createElement("li"), { textContent: line.slice(2) }));
+      } else {
+        list = null;
+        const p = document.createElement("p");
+        if (line.startsWith("#")) p.className = "kind";
+        p.textContent = line.replace(/^#+\s*/, "");
+        details.append(p);
+      }
+    }
+  }
+  target.append(details);
+}
+
 /** Fragt nach einer neueren Version. Bei „stumm“ erscheint nur ein Hinweis, wenn es eine gibt. */
 async function checkUpdate(silent) {
   const out = $("update-result");
@@ -230,10 +261,12 @@ async function checkUpdate(silent) {
         target.append(button("Download-Seite öffnen", "link", () => call("open_release_page", { url: u.page })));
       };
       actions(out);
+      renderNotes($("update-notes"), u.notes);
       if (silent) {
         els.notice.hidden = false;
         els.notice.textContent = `Neue Version ${u.latest} verfügbar (installiert: ${u.current}). `;
         actions(els.notice);
+        renderNotes(els.notice, u.notes);
       }
     } else if (!silent) {
       out.textContent = `Schwest ist aktuell (Version ${u.current}).`;
