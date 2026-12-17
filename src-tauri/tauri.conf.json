@@ -27,7 +27,7 @@
     "resources": ["resources/**/*"],
     "copyright": "Schwest-Lizenz, siehe LICENSE",
     "windows": {
-      "nsis": { "installMode": "currentUser", "languages": ["German"] },
+      "nsis": { "installMode": "currentUser", "languages": ["German"], "template": "windows/installer.nsi" },
       "webviewInstallMode": { "type": "downloadBootstrapper" }
     }
   }
