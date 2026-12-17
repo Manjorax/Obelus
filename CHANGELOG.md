@@ -4,6 +4,9 @@ All notable changes to Obelus are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Security
+- The key that protects the local language-model server is now generated with the operating system's cryptographic random source on all platforms. Previously Windows used a fallback derived from the clock and process id.
+
 ### Changed
 - The changelog is now bilingual: `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German). Release notes contain both languages, English first. "What's new" in the app shows the notes in the interface language; older releases without a language split are shown unchanged.
 

@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a C
 
 ## [Unreleased]
 
+### Security
+- Der Schlüssel, der den lokalen Sprachmodell-Server schützt, wird auf allen Plattformen aus der kryptografischen Zufallsquelle des Betriebssystems erzeugt. Unter Windows kam er bisher aus einem Ersatzverfahren auf Basis von Uhrzeit und Prozess-ID.
+
 ### Changed
 - Das Änderungsprotokoll ist zweisprachig: `CHANGELOG.md` (Englisch) und `CHANGELOG.de.md` (Deutsch). Die Release-Notes enthalten beide Sprachen, Englisch zuerst. „Was ist neu“ in der App zeigt die Notes in der Sprache der Oberfläche; ältere Releases ohne Sprachtrennung erscheinen unverändert.
 
