@@ -97,6 +97,8 @@ def main(folder, dump):
         pages += 1
         boxes = truth["boxes"]
         for b in boxes:
+            if b["kind"] == "haken":  # handschriftliches Kreuz im Kästchen: zählt nicht als Fehlalarm, wird nicht bewertet
+                continue
             bb = b["bbox"]
             inside = [w for w in r["words"] if overlap(w["r"], bb) > 0.5 * area(w["r"])]
             text = " ".join(w["t"] for w in inside)

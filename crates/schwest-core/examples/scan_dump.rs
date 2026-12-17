@@ -33,7 +33,7 @@ fn main() {
         let scan = ocr.scan(&image, scale, &Lines::new()).unwrap();
         let words: Vec<_> = scan.lines.iter().flatten().map(|s| json!({"t": s.text, "r": [s.rect.left, s.rect.top, s.rect.right, s.rect.bottom]})).collect();
         let flags: Vec<_> = scan.flags.iter().map(|f| json!({"k": match f.kind { FlagKind::Unreadable => "unlesbar", FlagKind::Uncertain => "unsicher", FlagKind::Ink => "tinte" }, "s": f.score, "r": [f.rect.left, f.rect.top, f.rect.right, f.rect.bottom]})).collect();
-        let lines: Vec<_> = scan.lines.iter().zip(&scan.scores).map(|(l, s)| json!({"t": l.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), "s": s})).collect();
+        let lines: Vec<_> = scan.lines.iter().zip(&scan.scores).map(|(l, s)| json!({"t": l.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), "s": s, "r": [l.iter().map(|w| w.rect.left).fold(f32::MAX, f32::min), l.iter().map(|w| w.rect.top).fold(f32::MAX, f32::min), l.iter().map(|w| w.rect.right).fold(f32::MIN, f32::max), l.iter().map(|w| w.rect.bottom).fold(f32::MIN, f32::max)]})).collect();
         println!("{}", json!({"file": file.file_stem().unwrap().to_string_lossy(), "words": words, "flags": flags, "lines": lines}));
     }
 }

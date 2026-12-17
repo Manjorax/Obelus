@@ -29,6 +29,8 @@ struct Engines {
     detector: Session,
     recognizer: Session,
     alphabet: Vec<String>,
+    /// Zweite Lesung für unsichere Zeilen (Handschrift), falls die Modelldateien vorhanden sind.
+    hand: Option<crate::hand::Hand>,
 }
 
 /// Art einer Stelle, die die Erkennung nicht sicher lesen konnte.
@@ -61,6 +63,26 @@ pub struct Scan {
 
 pub struct Ocr {
     engines: Option<Mutex<Engines>>,
+}
+
+/// Zwei Lesungen gelten als gleich, wenn höchstens jedes zehnte Zeichen abweicht.
+fn similar(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur.push((prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + usize::from(ca != cb)));
+        }
+        prev = cur;
+    }
+    // Ein Kästchen oder Aufzählungszeichen vor dem Text liest eine der beiden Lesungen als Zusatzzeichen.
+    let (short, long) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+    let contained = short.len() >= 2 && long.len() <= short.len() + 3 && long.windows(short.len()).any(|w| w == short.as_slice());
+    contained || prev[b.len()] * 10 <= a.len().max(b.len())
 }
 
 fn normalized(text: &str) -> String {
@@ -309,7 +331,19 @@ impl Ocr {
         let mut alphabet = vec![String::new()];
         alphabet.extend(characters.lines().map(str::to_string));
         alphabet.push(" ".into());
-        Ok(Self { engines: Some(Mutex::new(Engines { detector, recognizer, alphabet })) })
+        let hand_dir = models.join("hand");
+        let hand = if crate::hand::Hand::available(&hand_dir) {
+            let open_path = |path: &Path| -> Result<Session> {
+                let fail = |e: &dyn std::fmt::Display| Error::msg(format!("Handschrift-Modell {} fehlt oder ist defekt: {e}", path.display()));
+                let builder = Session::builder(env).map_err(|e| fail(&e))?;
+                let mut builder = builder.with_intra_threads(threads).map_err(|e| fail(&e))?;
+                builder.commit_from_file(path).map_err(|e| fail(&e))
+            };
+            Some(crate::hand::Hand::load(&hand_dir, &open_path)?)
+        } else {
+            None
+        };
+        Ok(Self { engines: Some(Mutex::new(Engines { detector, recognizer, alphabet, hand })) })
     }
 
     /// Ohne Texterkennung (nur vorhandener PDF-Text). Für Tests.
@@ -421,15 +455,64 @@ impl Ocr {
         let mut rows = Vec::new();
         let mut flags = Vec::new();
         let mut scores = Vec::new();
+        let mut entries: Vec<(PxBox, Vec<(String, PxBox)>, f32, u8)> = Vec::new();
         for b in boxes {
             let (words, score) = Self::recognize(&mut engines, image, b)?;
+            entries.push((b, words, score, 0));
+        }
+        // Handschrift: unsichere Zeilen als Ganzes zweimal lesen (Teilstücke einer Zeile zusammenfassen).
+        if engines.hand.is_some() {
+            let mut merged = Vec::with_capacity(entries.len());
+            let mut i = 0;
+            while i < entries.len() {
+                let mut j = i + 1;
+                let mut union = entries[i].0;
+                while j < entries.len() {
+                    let n = entries[j].0;
+                    let h = (union.bottom - union.top).min(n.bottom - n.top).max(1.0);
+                    let overlap = union.bottom.min(n.bottom) - union.top.max(n.top);
+                    if overlap < 0.5 * h || n.left - union.right > 2.0 * h {
+                        break;
+                    }
+                    union = PxBox::plain(union.left.min(n.left), union.top.min(n.top), union.right.max(n.right), union.bottom.max(n.bottom));
+                    j += 1;
+                }
+                let group = &entries[i..j];
+                let low = group.iter().map(|e| e.2).fold(1.0f32, f32::min);
+                let line_rect = Rect { left: union.left / scale, top: union.top / scale, right: union.right / scale, bottom: union.bottom / scale };
+                let on_text = native_keys.iter().any(|(_, r)| line_rect.intersects(r));
+                let mut taken = false;
+                if low < UNCERTAIN_SCORE && !on_text {
+                    if let Some((text, confidence)) = engines.hand.as_mut().and_then(|h| h.read(image, union.left, union.top, union.right, union.bottom).ok().flatten()) {
+                        if confidence >= crate::hand::MIN_CONFIDENCE {
+                            // Stimmen beide Lesungen überein, ist die Zeile gut lesbar: keine Markierung nötig.
+                            let first = group.iter().flat_map(|e| e.1.iter().map(|(t, _)| t.as_str())).collect::<Vec<_>>().join(" ");
+                            let agree = similar(&normalized(&first), &normalized(&text));
+                            let words = crate::hand::spread_words(&text, union.left, union.top, union.right, union.bottom)
+                                .into_iter()
+                                .map(|(w, r)| (w, PxBox::plain(r[0], r[1], r[2], r[3])))
+                                .collect();
+                            merged.push((union, words, low, if agree { 2 } else { 1 }));
+                            taken = true;
+                        }
+                    }
+                }
+                if !taken {
+                    merged.extend(entries[i..j].iter().cloned());
+                }
+                i = j;
+            }
+            entries = merged;
+        }
+        for (b, words, score, state) in entries {
+            let hand_read = state > 0;
             let line = words.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ");
             let key = normalized(&line);
             let line_rect = Rect { left: b.left / scale, top: b.top / scale, right: b.right / scale, bottom: b.bottom / scale };
             let on_native_text = native_keys.iter().any(|(_, r)| line_rect.intersects(r));
             if key.is_empty() {
                 // Schrift gefunden, aber nicht lesbar. Nur kleine Flecken (Rauschen) ausnehmen.
-                if !on_native_text && b.bottom - b.top >= 6.0 && b.right - b.left >= 12.0 {
+                if !hand_read && !on_native_text && b.bottom - b.top >= 6.0 && b.right - b.left >= 12.0 {
                     flags.push(Flag { rect: line_rect, kind: FlagKind::Unreadable, score });
                 }
                 continue;
@@ -437,7 +520,7 @@ impl Ocr {
             if native_keys.iter().any(|(k, r)| *k == key && line_rect.intersects(r)) {
                 continue;
             }
-            if score < UNCERTAIN_SCORE && !on_native_text {
+            if score < UNCERTAIN_SCORE && !on_native_text && state != 2 {
                 flags.push(Flag { rect: line_rect, kind: FlagKind::Uncertain, score });
             }
             scores.push(score);
@@ -458,6 +541,14 @@ impl Ocr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn similar_readings_tolerate_checkbox_noise() {
+        assert!(similar("yes", "oyes"));
+        assert!(similar("modulanmichael", "modulanmichael"));
+        assert!(!similar("handodlft", "handschrift"));
+        assert!(!similar("", "a"));
+    }
 
     #[test]
     fn ctc_collapses_repeats_and_blanks() {

@@ -15,6 +15,7 @@ Beide werden bei Bedarf heruntergeladen und nicht eingecheckt. Namensnennung (CC
 
 ```bash
 python3 scripts/fetch_assets.py --platform linux          # OCR-Modelle, PDFium, ONNX Runtime
+python3 scripts/export_hand_model.py                      # optional: Handschriftmodell (nach ocr/hand)
 # Datensätze laden (siehe Tabelle), dann in PDFs mit Lösungsdateien umwandeln:
 python3 scripts/eval/prep_handwriting.py --lines SHARD.parquet --forms FORMULARORDNER --out /tmp/hw/pdfs
 cargo run --release -p schwest-core --example scan_dump -- /tmp/hw/pdfs \
@@ -22,36 +23,48 @@ cargo run --release -p schwest-core --example scan_dump -- /tmp/hw/pdfs \
 python3 scripts/eval/handwriting_eval.py /tmp/hw/pdfs /tmp/hw/dump.jsonl
 ```
 
-## Ergebnis (CPU, Messumgebung wie in TESTS.md)
+## Ergebnis
+
+„vorher“ ist der Stand von PR #9 (nur Markierung), „jetzt“ mit zweiter Lesung und weniger Fehlalarmen. Gleiche Proben, gleiche CPU.
 
 | Messung | vorher | jetzt |
 |---|---|---|
-| Echte deutsche Handschriftzeilen (150): Zeichenfehlerrate | 12 % (Median 10 %) | unverändert, das Lesemodell ist dasselbe |
-| Zeilen exakt gelesen | 3 % | unverändert |
-| Umlaute und ß richtig gelesen | 8 % (7 von 91) | unverändert |
-| Zeilen als „unsicher“ markiert | 0 % | 97 % (145 von 150) |
-| Unterschriften auf Formularen markiert | 0 von 52 | 52 von 52 |
-| Handschriftfelder auf Formularen (357): gelesen / markiert | 99 % / 0 % | 99 % / 11 % |
-| Randnotizen (37): gelesen / markiert | 92 % / 0 % | 92 % / 22 % |
-| Gedruckte Scans (20 Dokumente, 362 Zeilen): Markierungen | – | 0 |
-| Markierungen außerhalb von Handschrift auf den Formularen | – | 1,6 je Seite (Logos, Häkchen, kleine Schrift) |
+| Echte deutsche Handschriftzeilen (150): Zeichenfehlerrate | 12 % (Median 10 %) | 4 % (Median 0 %) |
+| Zeilen exakt gelesen | 3 % | 51 % |
+| Umlaute und ß richtig gelesen | 8 % (7 von 91) | 90 % (82 von 91) |
+| Zeilen markiert | 97 % | 51 % (stimmen beide Lesungen überein, entfällt die Markierung) |
+| Stille Fehler (CER über 30 %, nicht markiert) | 0 | 0 |
+| Handschriftfelder auf Formularen (357): richtig gelesen | 99 % | 98 % |
+| Unterschriften markiert | 52 von 52 | 52 von 52 |
+| Markierungen außerhalb von Handschrift auf Formularen | 1,4 je Seite | 0,7 je Seite |
+| Gedruckte Scans (20 Dokumente): Markierungen | 0 | 0 |
+| Rechenzeit | – | etwa 0,3 s je unsicherer Zeile zusätzlich; Dokumente ohne unsichere Zeilen unverändert |
+| Größe im Installer | – | +63 MB (Modell 62 MB, Zeichenliste 1 MB) |
 
-Lesen: Die Erkennung wurde **nicht** besser, weil sie nicht verändert wurde. Neu ist, dass Handschrift nicht mehr unbemerkt bleibt. Die synthetischen Handschrift-Schriften liest das Modell fast fehlerfrei (99 %), deshalb werden sie kaum markiert. Das ist bei echter Handschrift anders, wie die deutschen Zeilen zeigen. Von dort kommen die verlässlichen Aussagen. Umlaute sind das größte Problem (8 % richtig): „blüht“ wird zu „bliht“, „Änderungen“ zu „Andrunin“.
+**Wichtiger Vorbehalt:** Das Handschriftmodell wurde auf genau diesem Datensatz (fhswf/german_handwriting, nur ein Trainingsteil) feinabgestimmt. Die 150 Zeilen sind sehr wahrscheinlich Teil seiner Trainingsdaten, die Zahl 4 % (und 0,3 % bei direktem Lesen der Zeilenbilder) ist deshalb zu gut. Laut Modellkarte liegt der Fehler auf zurückgehaltenen Zeilen derselben 15 Schreiber bei etwa 4 %; bei fremder Handschrift ist er höher. Ein unabhängiger Test mit echter, nicht im Training enthaltener deutscher Handschrift fehlt noch. Dafür sind echte Beispiele von Max oder aus einem weiteren freien Datensatz nötig.
 
-## Wie markiert wird
+Aus diesem Grund greift die zweite Lesung nur bei hoher Eigensicherheit (mittlere Zeichenwahrscheinlichkeit mindestens 0,9). Auf den Formularen, die das Modell nicht kennt (Handschrift-Schriftarten, englisch, kurze Werte), liest TrOCR allein mit 47 bis 55 % Zeichenfehlern schlecht, die Druckschrift-OCR mit 3 %. Ohne die Schwelle wäre die Kombination bei 10,1 % Fehlern, mit Schwelle 0,9 bei 3,2 % (Druckschrift-OCR allein 3,0 %). Bei unbekannter Handschrift fällt Schwest damit auf die erste Lesung zurück statt zu halluzinieren.
 
-- **Unsicher gelesen:** Die Erkennung bewertet jede Zeile (0 bis 1). Gedruckte Zeilen liegen bei 0,96 bis 1,0 (1 %-Quantil 0,957 auf den 362 Scan-Zeilen), Handschrift fast immer darunter. Schwelle: 0,94 (`UNCERTAIN_SCORE` in `ocr.rs`). Bei 0,94 blieben von 150 Handschriftzeilen keine mit mehr als 10 % Zeichenfehlern unmarkiert.
-- **Schrift nicht lesbar:** Die Zeilenerkennung fand Schrift, das Lesemodell lieferte nichts Brauchbares.
-- **Tinte ohne Text:** Unterschriften und Paraphen haben meist keine Zeilenform und werden vom Zeilensucher gar nicht gefunden. `ink.rs` sucht deshalb in dunklen Bereichen, die weder erkannter Text noch lange gerade Linien sind, nach zusammenhängenden Strichen. Das erkennt auch Stempel, Skizzen und Logos (Fehlalarme sind besser als stille Lücken).
+## Wie markiert und gelesen wird
 
-Grenzen: Die Markierung zeigt, **wo** gelesen werden muss, sie liest nichts. Was in einer Handschriftzeile steht, weiß Schwest nicht, daher wird es auch nicht automatisch geschwärzt, sondern nur markiert. Handschrift in Formularfeldern, die das Modell gut liest, wird als normaler Text behandelt und von den Regeln und dem Sprachmodell gefunden (oder übersehen). Schwelle und Fehlalarmquote wurden nur an den oben genannten Proben gemessen, nicht an echten Scans mit Stempeln, Fotos und Rauschen.
+- **Unsicher gelesen:** Die Erkennung bewertet jede Zeile (0 bis 1). Gedruckte Zeilen liegen bei 0,96 bis 1,0 (1 %-Quantil 0,957 auf 362 Scan-Zeilen), Handschrift fast immer darunter. Schwelle: 0,94 (`UNCERTAIN_SCORE` in `ocr.rs`).
+- **Zweite Lesung (neu):** Nur für unsichere oder nicht lesbare Zeilen. Teilstücke derselben Zeile werden zusammengefasst und als Ganzes von TrOCR gelesen (`hand.rs`). Der Text ersetzt die erste Lesung, wenn das Modell sich sicher ist. Er geht danach durch die gleichen Regeln und das Sprachmodell wie jeder andere Text. Stimmen beide Lesungen überein (zum Beispiel bei Kästchen mit Beschriftung), gilt die Zeile als lesbar und wird nicht markiert. Fehlt der Ordner `ocr/hand`, bleibt alles wie in PR #9.
+- **Schrift nicht lesbar:** Die Zeilenerkennung fand Schrift, keine der Lesungen lieferte etwas Brauchbares. Markiert.
+- **Tinte ohne Text:** Unterschriften und Paraphen haben meist keine Zeilenform. `ink.rs` sucht dunkle Bereiche, die weder erkannter Text noch lange gerade Linien sind. Flächig gefüllte Formen (Logos, Avatare, Dunkelanteil über 75 %) und winzige Flecken werden übergangen. Das war die Hauptquelle der Fehlalarme.
 
-## Geprüfte Alternativen (nicht umgesetzt)
+Grenzen: Gelesen wird nur, wo das Modell sich sicher ist; sonst bleibt die Stelle markiert, aber ungelesen. Handschrift in Fließtext wird deutlich besser erkannt, kurze Einzelwerte (Datum, Nummer, Name allein) bleiben bei der Druckschrift-OCR. Die Schwellen wurden an den oben genannten Proben eingestellt, nicht an echten Scans mit Stempeln, Fotos und Rauschen. Dort können Logos und Stempel weiterhin als „Tinte“ markiert werden und dichte, stark gefüllte Schrift könnte als Form durchrutschen.
 
-Gemessen wurde nur die bestehende OCR. Die folgenden Punkte sind Einschätzungen ohne eigene Messung.
+## Geprüfte Kandidaten
 
-- **Handschrift-Lesemodell (z. B. TrOCR, IAM):** Die frei verfügbaren Gewichte sind englisch trainiert (kein ä, ö, ü, ß), rund 330 MB bis über 1 GB groß und brauchen eine eigene Zeilenerkennung. Passt nicht zu „klein und deutsch“.
-- **Gemma 3 mit Bild:** brauchte zusätzlich die Bildkomponente (mmproj, etwa 0,8 GB) und läuft auf der CPU mit Minuten je Seite. Für eine Prüfhilfe zu langsam, als Option für später denkbar.
-- **Größeres PaddleOCR-Lesemodell:** liest Handschrift etwas besser, bleibt aber auf Druck optimiert. Nicht gemessen.
+Alle auf derselben CPU (4 Kerne) mit denselben Proben.
 
-Empfehlung: bei der Markierung bleiben, die klein, offline und unabhängig vom Lesemodell ist, und echte Handschrift-Daten sammeln, falls später ein eigenes Modell trainiert oder feinabgestimmt werden soll.
+| Kandidat | Größe | Ergebnis |
+|---|---|---|
+| **TrOCR klein, deutsch (EpsilonGreedy), ONNX int8** | 63 MB | Fließtextzeilen 0,2 % Fehler direkt, 4 % in der ganzen Seite; 0,15 s je Zeile; auf unbekannter Schrift 47 bis 55 %, daher mit Schwelle. **Umgesetzt.** |
+| PP-OCRv5 Server-Lesemodell (Paddle, mehrsprachig mit Umlauten) | 84 MB | Formularfelder 98 % wie das jetzige Modell, kein Gewinn; Lauf mit 37 Formularseiten dauerte über 20 Minuten (Gerät ausgelastet), Zeilen nicht mehr gemessen; viele zusätzliche Markierungen. Verworfen. |
+| Gemma 3 4B mit Bild (llama.cpp, Q4_K_M plus Bildkomponente) | +851 MB | 12 Zeilen: 24 % Fehler, 4 von 12 exakt, 29 s je Zeile. Verworfen. |
+| TrOCR groß (fhswf) | etwa 2,2 GB | wegen der Größe nicht gemessen. |
+
+## Modell erzeugen
+
+Das Modell ist nicht im Repo. `python scripts/export_hand_model.py` lädt EpsilonGreedy/TrOCR_small_german_handwritten (AFL-3.0), wandelt es in ONNX um, quantisiert auf int8 und schreibt nach `src-tauri/resources/ocr/hand` (benötigt einmalig torch und transformers). Für Release-Builds sollte die erzeugte Dateiengruppe als Anhang eines Releases gehostet und von `fetch_assets.py` mit Prüfsumme geladen werden; das ist noch offen.
