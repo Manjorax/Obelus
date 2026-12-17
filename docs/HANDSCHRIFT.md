@@ -67,4 +67,4 @@ Alle auf derselben CPU (4 Kerne) mit denselben Proben.
 
 ## Modell erzeugen
 
-Das Modell ist nicht im Repo. `python scripts/export_hand_model.py` lädt EpsilonGreedy/TrOCR_small_german_handwritten (AFL-3.0), wandelt es in ONNX um, quantisiert auf int8 und schreibt nach `src-tauri/resources/ocr/hand` (benötigt einmalig torch und transformers). Für Release-Builds sollte die erzeugte Dateiengruppe als Anhang eines Releases gehostet und von `fetch_assets.py` mit Prüfsumme geladen werden; das ist noch offen.
+Das Modell ist nicht im Repo. `python scripts/export_hand_model.py` lädt EpsilonGreedy/TrOCR_small_german_handwritten (AFL-3.0), wandelt es in ONNX um, quantisiert auf int8 und schreibt nach `src-tauri/resources/ocr/hand` (benötigt einmalig torch und transformers). `scripts/fetch_assets.py` lädt stattdessen die fertigen Dateien (`hand-model-1.zip`, Anhang des Releases `hand-model-1`, SHA-256 fest eingetragen); `--no-hand` lässt sie weg.
