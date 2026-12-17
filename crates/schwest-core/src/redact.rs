@@ -136,25 +136,10 @@ pub fn analyze(
         let native: Lines = pages::native_lines(&page)?;
         let scan = ocr.scan(&image, scale, &native)?;
         let scanned = scan.lines;
-        for f in &scan.flags {
-            if f.kind == FlagKind::Ink {
-                // Unterschriften und Stempel: werden standardmäßig geschwärzt, in der Prüfansicht abwählbar.
-                let exists = analysis.marks.iter().any(|m| m.page == index as u32 && m.rect().intersects(&f.rect));
-                if !exists {
-                    analysis.marks.push(Mark {
-                        id: next_id, page: index as u32, left: f.rect.left, top: f.rect.top, right: f.rect.right, bottom: f.rect.bottom,
-                        text: String::new(), kind: Kind::Unterschrift, key: format!("unterschrift-{next_id}"), manual: false,
-                    });
-                    next_id += 1;
-                }
-                continue;
-            }
-            let kind = match f.kind {
-                FlagKind::Unreadable => "unlesbar",
-                _ => "unsicher",
-            };
-            analysis.attention.push(Attention { page: index as u32, left: f.rect.left, top: f.rect.top, right: f.rect.right, bottom: f.rect.bottom, kind });
-        }
+        // Unsichere Handschrift, Unleserliches und Tinte (Unterschrift, Stempel) werden zu eigenen Treffern, die
+        // standardmäßig geschwärzt und in der Prüfansicht abwählbar sind. Sie kommen nach den Textfunden dazu,
+        // damit eine Stelle, die schon als Name erkannt wurde, nicht doppelt erscheint.
+        let flagged: Vec<(Rect, Kind)> = scan.flags.iter().map(|f| (f.rect, if f.kind == FlagKind::Ink { Kind::Unterschrift } else { Kind::Handschrift })).collect();
         if native.is_empty() && scanned.is_empty() {
             analysis.blank_pages += 1;
         }
@@ -180,6 +165,9 @@ pub fn analyze(
                 next_id += 1;
             }
         }
+        let added = flag_marks(index as u32, &flagged, &analysis.marks, next_id);
+        next_id += added.len() as u32;
+        analysis.marks.extend(added);
     }
     // Nur wenn das Modell überhaupt nichts geliefert hat, ist das ein Fehler. Sonst gelten für einzelne Blöcke die festen Regeln.
     if model_blocks > 0 && analysis.model_failed == model_blocks {
@@ -187,6 +175,22 @@ pub fn analyze(
         return Err(Error::msg(format!("Das Sprachmodell hat für kein Stück des Dokuments eine brauchbare Antwort geliefert. {why}").trim().to_string()));
     }
     Ok(analysis)
+}
+
+/// Treffer für Stellen, die als Handschrift oder Tinte aufgefallen sind. Stellen, die schon von einem
+/// Textfund oder einer anderen Markierung abgedeckt werden, entfallen.
+fn flag_marks(page: u32, flags: &[(Rect, Kind)], marks: &[Mark], first_id: u32) -> Vec<Mark> {
+    let mut out: Vec<Mark> = Vec::new();
+    for (rect, kind) in flags {
+        let covered = marks.iter().chain(out.iter()).any(|m| m.page == page && m.rect().intersects(rect));
+        if covered {
+            continue;
+        }
+        let id = first_id + out.len() as u32;
+        let key = format!("{}-{id}", if *kind == Kind::Unterschrift { "unterschrift" } else { "handschrift" });
+        out.push(Mark { id, page, left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, text: String::new(), kind: *kind, key, manual: false });
+    }
+    out
 }
 
 /// Seitenvorschau für die Prüfansicht (ohne Schwärzung, damit man das Original beurteilen kann).
@@ -335,4 +339,29 @@ pub fn preview_data_url(pdfium: &Pdfium, source: &Path, page: usize, max_width_p
         .encode(&image.rgb, image.width as u16, image.height as u16, jpeg_encoder::ColorType::Rgb)
         .map_err(|e| Error::msg(format!("Vorschau nicht kodierbar: {e}")))?;
     Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
+}
+
+#[cfg(test)]
+mod flag_tests {
+    use super::*;
+
+    fn rect(l: f32, t: f32, r: f32, b: f32) -> Rect {
+        Rect { left: l, top: t, right: r, bottom: b }
+    }
+
+    #[test]
+    fn handwriting_and_ink_become_preselected_marks_without_duplicates() {
+        let existing = [Mark { id: 1, page: 0, left: 10.0, top: 10.0, right: 80.0, bottom: 22.0, text: "Anna".into(), kind: Kind::Person, key: "person-anna".into(), manual: false }];
+        let flags = [
+            (rect(12.0, 11.0, 70.0, 21.0), Kind::Handschrift), // schon als Name erkannt
+            (rect(10.0, 100.0, 90.0, 114.0), Kind::Handschrift),
+            (rect(10.0, 300.0, 120.0, 340.0), Kind::Unterschrift),
+            (rect(20.0, 305.0, 60.0, 330.0), Kind::Unterschrift), // überlappt die Unterschrift davor
+        ];
+        let marks = flag_marks(0, &flags, &existing, 2);
+        assert_eq!(marks.len(), 2);
+        assert_eq!((marks[0].kind, marks[0].id, marks[0].key.as_str()), (Kind::Handschrift, 2, "handschrift-2"));
+        assert_eq!((marks[1].kind, marks[1].id), (Kind::Unterschrift, 3));
+        assert!(flag_marks(1, &flags[..1], &existing, 2).len() == 1, "andere Seite: nicht abgedeckt");
+    }
 }

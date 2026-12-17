@@ -20,6 +20,8 @@ pub enum Kind {
     Manuell,
     /// Unterschrift, Paraphe oder Stempel (Tinte ohne erkannte Schrift).
     Unterschrift,
+    /// Unsicher gelesene oder unlesbare Schrift (meist Handschrift).
+    Handschrift,
 }
 
 impl Kind {
@@ -35,6 +37,7 @@ impl Kind {
             Kind::Nummer => "Nummer",
             Kind::Gesundheit => "Gesundheit",
             Kind::Unterschrift => "Unterschrift",
+            Kind::Handschrift => "Handschrift",
             Kind::Begriff | Kind::Sonstiges | Kind::Manuell => "Angabe",
         }
     }

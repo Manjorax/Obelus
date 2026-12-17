@@ -72,3 +72,7 @@ Das Modell ist nicht im Repo. `python scripts/export_hand_model.py` lädt Epsilo
 ## Fotos statt Dokumente
 
 Die Tintensuche (`ink.rs`) läuft nur auf Seiten, die wie ein Dokument aussehen: mindestens 55 % der Pixel müssen hell (alle Kanäle ≥ 200) und kaum farbig sein. Bei einem Foto, etwa einer Häuserzeile, hat die Suche sonst Fenster und Äste als „Unterschrift“ vorgeschlagen. Ein Regressionstest (`photo_with_windows_is_not_a_document`) bildet so ein Foto nach. Messung danach unverändert: 52 von 52 Unterschriften auf den Formularseiten gefunden.
+
+## Markierungen als Treffer
+
+Unsichere oder unlesbare Zeilen („orange umrahmt“ in früheren Versionen) und Tinte ohne Text sind eigene Treffer der Arten **Handschrift** und **Unterschrift**. Sie stehen in der Seitenliste, sind vorausgewählt und lassen sich abwählen. Liegt auf der Stelle schon ein Textfund (zum Beispiel ein erkannter Name), entfällt die zusätzliche Markierung. Der Preis: Zeilen, die die Erkennung nur unsicher liest, werden standardmäßig mitgeschwärzt und müssen in der Prüfansicht bei Bedarf abgewählt werden.
