@@ -1,4 +1,4 @@
-"""Erzeugt das Handschrift-Modell für Schwest (ONNX, int8, etwa 63 MB) nach src-tauri/resources/ocr/hand.
+"""Erzeugt das Handschrift-Modell für Obelus (ONNX, int8, etwa 63 MB) nach src-tauri/resources/ocr/hand.
 
 Quelle: EpsilonGreedy/TrOCR_small_german_handwritten (Hugging Face, AFL-3.0), abgeleitet von
 microsoft/trocr-small-handwritten (MIT), feinabgestimmt auf fhswf/german_handwriting.

@@ -1,6 +1,6 @@
 //! Prüft die Modellanbindung gegen einen kleinen lokalen Scheinserver: abgeschnittene Antworten,
 //! zu große Anfragen und kaputtes JSON dürfen nicht die ganze Datei kosten.
-use schwest_core::llm::{Detector, OpenAiEndpoint};
+use obelus_core::llm::{Detector, OpenAiEndpoint};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;

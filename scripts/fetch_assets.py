@@ -29,7 +29,7 @@ LATIN_REC_SHA256 = "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b
 LATIN_DICT = LATIN_BASE + "paddle/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile_infer/ppocrv5_latin_dict.txt"
 # Optionales Handschriftmodell (TrOCR klein, deutsch, ONNX int8), erzeugt mit scripts/export_hand_model.py,
 # als Anhang des Releases `hand-model-1` im Repo (Workflow `hand-model.yml` erzeugt es). Lizenz AFL-3.0, siehe THIRD_PARTY.md.
-HAND_URL = "https://github.com/Manjorax/Schwest/releases/download/hand-model-1/hand-model-1.zip"
+HAND_URL = "https://github.com/Manjorax/Obelus/releases/download/hand-model-1/hand-model-1.zip"
 HAND_SHA256_URL = HAND_URL + ".sha256"  # Prüfsumme liegt als Anhang neben der ZIP (Workflow „Handschriftmodell“)
 ORT_VERSION = "1.32.0"  # ONNX Runtime (MIT), Bibliothek aus dem offiziellen PyPI-Paket
 
@@ -103,8 +103,8 @@ def hand():
     try:
         data = download(HAND_URL, 80_000_000)
         expected = download(HAND_SHA256_URL, 1000).decode().strip()
-    except OSError as error:  # Release noch nicht veröffentlicht oder offline: Schwest läuft auch ohne das Modell
-        print(f"Hinweis: Handschriftmodell nicht geladen ({error}). Schwest läuft ohne; Erzeugen mit scripts/export_hand_model.py.")
+    except OSError as error:  # Release noch nicht veröffentlicht oder offline: Obelus läuft auch ohne das Modell
+        print(f"Hinweis: Handschriftmodell nicht geladen ({error}). Obelus läuft ohne; Erzeugen mit scripts/export_hand_model.py.")
         return
     if hashlib.sha256(data).hexdigest() != expected:
         raise SystemExit("Prüfsumme des Handschriftmodells stimmt nicht.")

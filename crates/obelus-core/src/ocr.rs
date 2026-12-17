@@ -309,7 +309,7 @@ impl Ocr {
             .get_or_init(|| {
                 ort::init_from(ort_lib)
                     .map_err(|e| format!("ONNX Runtime konnte nicht geladen werden ({}): {e}", ort_lib.display()))?
-                    .with_name("schwest")
+                    .with_name("obelus")
                     .build()
                     .map_err(|e| format!("ONNX Runtime konnte nicht starten: {e}"))
             })

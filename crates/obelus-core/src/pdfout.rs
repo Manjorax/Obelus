@@ -77,7 +77,7 @@ impl<W: Write> ImagePdf<W> {
         let mut body = vec![
             "/CIDInit /ProcSet findresource begin".to_string(), "12 dict begin".into(), "begincmap".into(),
             "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def".into(),
-            "/CMapName /SchwestOCR def".into(), "/CMapType 2 def".into(),
+            "/CMapName /ObelusOCR def".into(), "/CMapType 2 def".into(),
             "1 begincodespacerange".into(), "<00> <FF>".into(), "endcodespacerange".into(),
         ];
         for block in mapping.chunks(100) {

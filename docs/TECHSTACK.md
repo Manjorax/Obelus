@@ -1,6 +1,6 @@
 # Tech-Stack: Bewertung und Entscheidung
 
-Ziel: Schwest soll leichtgewichtig sein, out of the box funktionieren (ohne eigenen Endpunkt, ohne Ollama), llama.cpp und Gemma 3 lokal nutzen und eine Oberfläche haben, die für alle einfach zu bedienen ist.
+Ziel: Obelus soll leichtgewichtig sein, out of the box funktionieren (ohne eigenen Endpunkt, ohne Ollama), llama.cpp und Gemma 3 lokal nutzen und eine Oberfläche haben, die für alle einfach zu bedienen ist.
 
 Die bisherige Python-App war mit 126 MB groß, weil PyInstaller Python, Tkinter, ONNX Runtime, OpenCV, NumPy und Pillow einpackt. Die eigentliche Arbeit machen aber nur PDFium, ein OCR-Modell und llama.cpp.
 
@@ -19,7 +19,7 @@ Die bisherige Python-App war mit 126 MB groß, weil PyInstaller Python, Tkinter,
 
 Gewählt ist Tauri, weil die Oberfläche für „schön und für alle einfach“ entscheidend ist. HTML bringt Tastaturbedienung, Fokusführung, Screenreader-Rollen, Zoom, Hochkontrast und Dunkelmodus mit, die eine selbst gezeichnete GUI erst nachbauen müsste. Die Oberfläche braucht keinen Build-Schritt, keine Node-Abhängigkeiten und lädt nichts aus dem Netz (Schrift Atkinson Hyperlegible Next ist eingebettet).
 
-Ablauf im Rust-Kern (`crates/schwest-core`):
+Ablauf im Rust-Kern (`crates/obelus-core`):
 
 1. **PDFium** (`pdfium-render`) rendert Seiten und liefert vorhandenen Text samt Position. Die DLL liegt neben der App (ca. 4 MB).
 2. **OCR** mit PaddleOCR über `ort` (ONNX Runtime als mitgelieferte DLL): PP-OCRv4 findet Textzeilen, das PP-OCRv5-Lateinmodell liest sie und erkennt Umlaute und ß. Vor- und Nachbearbeitung sind in Rust geschrieben, OpenCV und Python entfallen.

@@ -1,10 +1,10 @@
 //! Gibt für jede PDF eines Ordners die OCR-Wörter und die unsicheren Stellen als JSON-Zeilen aus.
 //! Grundlage für `scripts/eval/handwriting_eval.py`.
 //!
-//! cargo run --release -p schwest-core --example scan_dump -- PDF_ORDNER --ocr MODELLORDNER --ort LIBONNXRUNTIME [--pdfium ORDNER]
-use schwest_core::geom::Lines;
-use schwest_core::ocr::{FlagKind, Ocr};
-use schwest_core::pages;
+//! cargo run --release -p obelus-core --example scan_dump -- PDF_ORDNER --ocr MODELLORDNER --ort LIBONNXRUNTIME [--pdfium ORDNER]
+use obelus_core::geom::Lines;
+use obelus_core::ocr::{FlagKind, Ocr};
+use obelus_core::pages;
 use serde_json::json;
 use std::path::PathBuf;
 

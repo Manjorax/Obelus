@@ -1,16 +1,16 @@
 //! Misst Erkennung und Falschtreffer an einem Korpus aus PDFs mit Lösungsdateien.
 //!
-//! cargo run --release -p schwest-core --example eval -- KORPUS_ORDNER [--pdfium ORDNER]
+//! cargo run --release -p obelus-core --example eval -- KORPUS_ORDNER [--pdfium ORDNER]
 //!     [--ocr MODELLORDNER --ort LIBONNXRUNTIME] [--model-url URL --model NAME [--key SCHLÜSSEL]] [--only TEIL] [--log-model]
 //!
 //! Ohne --model-url laufen nur die festen Muster, mit --model-url zusätzlich das Sprachmodell
 //! (zum Beispiel ein lokaler llama-server). Mit --ocr werden Seiten zusätzlich per OCR gelesen.
 //! Lösungsdatei je PDF: `NAME.json` mit {"pii":[{"kind","text"}],"decoys":["..."]}.
-use schwest_core::geom::{Lines, Rect};
-use schwest_core::llm::{Detector, Finding, OpenAiEndpoint};
-use schwest_core::ocr::Ocr;
-use schwest_core::rules::{exact_pattern, find_hits, indexed_text};
-use schwest_core::{pages, Cancel, Result};
+use obelus_core::geom::{Lines, Rect};
+use obelus_core::llm::{Detector, Finding, OpenAiEndpoint};
+use obelus_core::ocr::Ocr;
+use obelus_core::rules::{exact_pattern, find_hits, indexed_text};
+use obelus_core::{pages, Cancel, Result};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -67,7 +67,7 @@ fn main() {
             other => panic!("unbekannte Option {other}"),
         }
     }
-    let pdfium = pages::load_pdfium(pdfium_dir.as_deref().or(std::env::var_os("SCHWEST_PDFIUM_DIR").map(PathBuf::from).as_deref())).expect("PDFium");
+    let pdfium = pages::load_pdfium(pdfium_dir.as_deref().or(std::env::var_os("OBELUS_PDFIUM_DIR").map(PathBuf::from).as_deref())).expect("PDFium");
     let use_ocr = ocr_dir.is_some();
     let ocr = ocr_dir.map(|d| Ocr::load(&d, &ort_lib.clone().expect("--ort fehlt")).expect("OCR-Modelle")).unwrap_or_else(Ocr::disabled);
     let detector: Box<dyn Detector> = match (url, model) {
@@ -99,7 +99,7 @@ fn main() {
                 Some(img) => ocr.lines(img, scale, &native).unwrap(),
                 None => vec![],
             };
-            if std::env::var_os("SCHWEST_EVAL_DUMP").is_some() {
+            if std::env::var_os("OBELUS_EVAL_DUMP").is_some() {
                 for row in &scanned {
                     eprintln!("OCR {name}: {}", row.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "));
                 }

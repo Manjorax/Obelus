@@ -8,9 +8,9 @@
 python3 scripts/eval/make_corpus.py --out /tmp/korpus --count 60            # nur Text-PDFs
 python3 scripts/eval/make_corpus.py --out /tmp/korpus-scan --count 60 --scan  # zusätzlich gerasterte Scans
 python3 scripts/fetch_assets.py --platform linux
-cargo run --release -p schwest-core --example eval -- /tmp/korpus --pdfium src-tauri/resources
+cargo run --release -p obelus-core --example eval -- /tmp/korpus --pdfium src-tauri/resources
 # mit Sprachmodell (z. B. lokaler llama-server) und OCR:
-cargo run --release -p schwest-core --example eval -- /tmp/korpus-scan --model-url http://127.0.0.1:8080/v1 --model gemma --ocr src-tauri/resources/ocr --ort PFAD/libonnxruntime.so
+cargo run --release -p obelus-core --example eval -- /tmp/korpus-scan --model-url http://127.0.0.1:8080/v1 --model gemma --ocr src-tauri/resources/ocr --ort PFAD/libonnxruntime.so
 ```
 
 Ausgabe: je Art (Name, Adresse, E-Mail, Telefon, IBAN/Karte, Datum, Nummer) gefundene und übersehene Angaben, Falschtreffer bei Ablenkern und die Liste der Fehler.
@@ -47,7 +47,7 @@ Ursachen und Maßnahmen:
 
 Nachtrag Gehaltsabrechnung: Auf einem echten Bezügebescheid (Muster, Scan) meldete Gemma 3 4B Geldbeträge („290,58“), kleine Zahlen („1“, „30“) und Beschriftungen („IBAN“, „Kontoinhaber“, „ZV-Kasse“) als Fund. `llm::plausible` verwirft jetzt reine Beträge und Zahlen bis drei Ziffern, Nummern mit weniger als vier Ziffern, Anschriften ohne Ziffer oder Straßenwort, Bankangaben ohne vier Ziffern, Daten ohne Tag, und Behörden- oder Kassennamen als Person oder Anschrift. Die festen Regeln halten „20020 TV-L AN“ und „Leitstelle IuK“ nicht mehr für Anschrift und Namen. Danach meldete das Modell auf diesem Bescheid keinen Betrag mehr. Offen: Das Modell findet bei jedem Lauf etwas andere Kleinigkeiten (Tarifnummer „20020“, Kopfzeilen-Nummern wie Arbeitgeber-Nr), die sich nicht von echten Kennungen unterscheiden lassen.
 
-Nicht gemessen: echte Scans mit Fotos oder Stempeln und andere Modellgrößen. Handschrift: siehe [HANDSCHRIFT.md](HANDSCHRIFT.md). Mit `--log-model` zeigt das Messprogramm jede Fundstelle des Modells, mit `SCHWEST_EVAL_DUMP=1` den gelesenen OCR-Text.
+Nicht gemessen: echte Scans mit Fotos oder Stempeln und andere Modellgrößen. Handschrift: siehe [HANDSCHRIFT.md](HANDSCHRIFT.md). Mit `--log-model` zeigt das Messprogramm jede Fundstelle des Modells, mit `OBELUS_EVAL_DUMP=1` den gelesenen OCR-Text.
 
 ## Handschrift
 

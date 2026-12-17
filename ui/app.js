@@ -14,11 +14,12 @@ const els = {
 };
 
 // ---- Einstellungen (nur im Speicher; der Schlüssel wird nie abgelegt) ----
-const stored = JSON.parse(localStorage.getItem("schwest.settings") || "{}");
+// Einstellungen aus der Zeit vor der Umbenennung (früherer Schlüssel) werden weiter gelesen.
+const stored = JSON.parse(localStorage.getItem("obelus.settings") || localStorage.getItem("schwest.settings") || "{}");
 const settings = { language: "system", terms: "", searchable: false, pseudonymize: false, reviewFirst: true, autoUpdate: true, outDir: "", ...stored };
 const persist = () => {
   const { ...safe } = settings;
-  localStorage.setItem("schwest.settings", JSON.stringify(safe));
+  localStorage.setItem("obelus.settings", JSON.stringify(safe));
 };
 
 /** Wendet die gewählte Sprache an (Oberfläche und Meldungen aus dem Kern). */
@@ -312,7 +313,7 @@ async function checkUpdate(silent) {
     if (!silent) out.textContent = String(error);
   }
 }
-/** Lädt die neue Version, prüft die Prüfsumme, startet den Installer und beendet Schwest. */
+/** Lädt die neue Version, prüft die Prüfsumme, startet den Installer und beendet Obelus. */
 async function installUpdate(u, target) {
   target.dataset.loading = "1";
   target.textContent = `${t("update.loading")} 0 %`;

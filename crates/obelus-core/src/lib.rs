@@ -1,4 +1,4 @@
-//! Kern von Schwest: Regeln, Modellanbindung, Rendering, OCR und PDF-Ausgabe.
+//! Kern von Obelus: Regeln, Modellanbindung, Rendering, OCR und PDF-Ausgabe.
 pub mod geom;
 pub mod hand;
 pub mod ink;

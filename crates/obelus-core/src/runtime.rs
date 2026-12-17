@@ -15,13 +15,104 @@ pub const MODEL_SIZE: u64 = 2_489_758_112;
 pub const MODEL_SHA256: &str = "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94";
 pub const MODEL_ALIAS: &str = "gemma-3-4b-it";
 
-/// `%LOCALAPPDATA%\Schwest\Modelle`, sonst `~/.cache/Schwest/Modelle`.
-pub fn model_directory() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
+const APP_DIR: &str = "Obelus";
+/// Name des Datenordners vor der Umbenennung der App.
+const LEGACY_APP_DIR: &str = "Schwest";
+
+/// Übergeordneter Ordner der Programmdaten: `%LOCALAPPDATA%`, sonst `~/.cache`.
+fn data_base() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("Schwest").join("Modelle")
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+/// Der Datenordner, der in dieser Sitzung verwendet wird (siehe `init_data_directory`).
+static ACTIVE_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// `%LOCALAPPDATA%\Obelus`, sonst `~/.cache/Obelus`. Enthält `Modelle` und `Protokoll`.
+pub fn data_directory() -> PathBuf {
+    ACTIVE_DIR.get().cloned().unwrap_or_else(|| data_base().join(APP_DIR))
+}
+
+/// `%LOCALAPPDATA%\Obelus\Modelle`, sonst `~/.cache/Obelus/Modelle`.
+pub fn model_directory() -> PathBuf {
+    data_directory().join("Modelle")
+}
+
+/// Ergebnis der Übernahme des früheren Datenordners.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Migration {
+    /// Es gab keinen alten Ordner.
+    Nothing,
+    /// Der alte Ordner wurde umbenannt, es gibt ihn nicht mehr.
+    Renamed,
+    /// Beide Ordner existierten: Fehlendes wurde übernommen, der alte Ordner ist entfernt, sofern er leer wurde.
+    Merged { old_removed: bool },
+    /// Die Übernahme ist fehlgeschlagen. Die App arbeitet weiter im alten Ordner, nichts geht verloren.
+    Failed(String),
+}
+
+/// Benennt die Protokolldateien des alten Namens um, sofern die neuen noch nicht existieren.
+fn rename_legacy_logs(dir: &Path) {
+    let logs = dir.join("Protokoll");
+    for (old, new) in [("schwest.log", "obelus.log"), ("schwest.alt.log", "obelus.alt.log")] {
+        if logs.join(old).is_file() && !logs.join(new).exists() {
+            let _ = std::fs::rename(logs.join(old), logs.join(new));
+        }
+    }
+}
+
+/// Verschiebt alles aus `from` nach `to`, was dort noch fehlt. Vorhandenes in `to` bleibt unberührt.
+/// Leere Ordner in `from` werden entfernt; was nicht übernommen werden konnte, bleibt liegen.
+fn merge_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (src, dst) = (entry.path(), to.join(entry.file_name()));
+        if !dst.exists() {
+            std::fs::rename(&src, &dst)?;
+        } else if src.is_dir() && dst.is_dir() {
+            merge_dir(&src, &dst)?;
+            let _ = std::fs::remove_dir(&src);
+        }
+    }
+    Ok(())
+}
+
+/// Übernimmt `<base>\Schwest` nach `<base>\Obelus`. Existiert der neue Ordner noch nicht, wird einfach
+/// umbenannt (gleiches Laufwerk, atomar, große Dateien werden nicht kopiert).
+pub fn migrate_legacy_in(base: &Path) -> Migration {
+    let (old, new) = (base.join(LEGACY_APP_DIR), base.join(APP_DIR));
+    if !old.is_dir() {
+        return Migration::Nothing;
+    }
+    if !new.exists() {
+        return match std::fs::rename(&old, &new) {
+            Ok(()) => {
+                rename_legacy_logs(&new);
+                Migration::Renamed
+            }
+            Err(e) => Migration::Failed(format!("Umbenennen von {} nach {} fehlgeschlagen: {e}", old.display(), new.display())),
+        };
+    }
+    match merge_dir(&old, &new) {
+        Ok(()) => {
+            rename_legacy_logs(&new);
+            Migration::Merged { old_removed: std::fs::remove_dir(&old).is_ok() }
+        }
+        Err(e) => Migration::Failed(format!("Übernahme von {} nach {} fehlgeschlagen: {e}", old.display(), new.display())),
+    }
+}
+
+/// Legt den Datenordner dieser Sitzung fest und übernimmt dabei einen vorhandenen Ordner des alten Namens.
+/// Bei einem Fehler wird der alte Ordner weiterverwendet. Einmal früh beim Start aufrufen.
+pub fn init_data_directory() -> Migration {
+    let base = data_base();
+    let result = migrate_legacy_in(&base);
+    let dir = if matches!(result, Migration::Failed(_)) && base.join(LEGACY_APP_DIR).is_dir() { base.join(LEGACY_APP_DIR) } else { base.join(APP_DIR) };
+    let _ = ACTIVE_DIR.set(dir);
+    result
 }
 
 const TERMS_MARKER: &str = "gemma-bedingungen-akzeptiert.txt";
@@ -128,7 +219,7 @@ fn random_key() -> Result<String> {
 
 pub fn start(server: &Path, model: &Path, cancel: &Cancel) -> Result<LocalGemma> {
     if !server.is_file() {
-        return Err(Error::msg("Die integrierte llama.cpp-Laufzeit fehlt. Bitte Schwest neu installieren."));
+        return Err(Error::msg("Die integrierte llama.cpp-Laufzeit fehlt. Bitte Obelus neu installieren."));
     }
     let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?.port();
     let key = random_key()?;
@@ -217,5 +308,84 @@ mod tests {
         let bad = ensure_model(other.path(), &serve(data.clone()), data.len() as u64, &hex(b"anders"), &Cancel::default(), &mut |_| {});
         assert!(bad.is_err());
         assert_eq!(std::fs::read_dir(other.path()).unwrap().count(), 0);
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn legacy_folder_is_renamed() {
+        let base = tempfile::tempdir().unwrap();
+        let old = base.path().join("Schwest");
+        write(&old.join("Modelle").join(MODEL_FILE), "modell");
+        write(&old.join("Modelle").join("gemma-bedingungen-akzeptiert.txt"), "ja");
+        write(&old.join("Protokoll").join("schwest.log"), "a");
+        write(&old.join("Protokoll").join("schwest.alt.log"), "b");
+        assert_eq!(migrate_legacy_in(base.path()), Migration::Renamed);
+        let new = base.path().join("Obelus");
+        assert!(!old.exists());
+        assert_eq!(std::fs::read_to_string(new.join("Modelle").join(MODEL_FILE)).unwrap(), "modell");
+        assert!(terms_accepted(&new.join("Modelle")));
+        assert_eq!(std::fs::read_to_string(new.join("Protokoll").join("obelus.log")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(new.join("Protokoll").join("obelus.alt.log")).unwrap(), "b");
+        assert!(!new.join("Protokoll").join("schwest.log").exists());
+        // Zweiter Start: nichts mehr zu tun.
+        assert_eq!(migrate_legacy_in(base.path()), Migration::Nothing);
+    }
+
+    #[test]
+    fn nothing_to_do_without_legacy_folder() {
+        let base = tempfile::tempdir().unwrap();
+        assert_eq!(migrate_legacy_in(base.path()), Migration::Nothing);
+        assert!(!base.path().join("Obelus").exists());
+        write(&base.path().join("Obelus").join("Modelle").join("x"), "x");
+        assert_eq!(migrate_legacy_in(base.path()), Migration::Nothing);
+    }
+
+    #[test]
+    fn existing_new_folder_is_never_overwritten() {
+        let base = tempfile::tempdir().unwrap();
+        let (old, new) = (base.path().join("Schwest"), base.path().join("Obelus"));
+        write(&old.join("Modelle").join(MODEL_FILE), "alt");
+        write(&old.join("Modelle").join("gemma-bedingungen-akzeptiert.txt"), "ja");
+        write(&old.join("Protokoll").join("schwest.log"), "alt-log");
+        write(&new.join("Modelle").join(MODEL_FILE), "neu");
+        write(&new.join("Protokoll").join("obelus.log"), "neu-log");
+        assert_eq!(migrate_legacy_in(base.path()), Migration::Merged { old_removed: false });
+        // Vorhandenes bleibt, Fehlendes kommt dazu, der Rest bleibt im alten Ordner liegen.
+        assert_eq!(std::fs::read_to_string(new.join("Modelle").join(MODEL_FILE)).unwrap(), "neu");
+        assert!(terms_accepted(&new.join("Modelle")));
+        assert_eq!(std::fs::read_to_string(new.join("Protokoll").join("obelus.log")).unwrap(), "neu-log");
+        assert_eq!(std::fs::read_to_string(old.join("Modelle").join(MODEL_FILE)).unwrap(), "alt");
+        // Das alte Protokoll geht nicht verloren, auch wenn ein neues schon existiert.
+        assert_eq!(std::fs::read_to_string(new.join("Protokoll").join("schwest.log")).unwrap(), "alt-log");
+    }
+
+    #[test]
+    fn merge_removes_old_folder_when_everything_was_taken_over() {
+        let base = tempfile::tempdir().unwrap();
+        let (old, new) = (base.path().join("Schwest"), base.path().join("Obelus"));
+        write(&old.join("Modelle").join(MODEL_FILE), "alt");
+        std::fs::create_dir_all(old.join("Protokoll")).unwrap();
+        write(&new.join("Protokoll").join("obelus.log"), "neu-log");
+        assert_eq!(migrate_legacy_in(base.path()), Migration::Merged { old_removed: true });
+        assert!(!old.exists());
+        assert_eq!(std::fs::read_to_string(new.join("Modelle").join(MODEL_FILE)).unwrap(), "alt");
+    }
+
+    #[test]
+    fn failed_rename_reports_and_keeps_old_data() {
+        let base = tempfile::tempdir().unwrap();
+        let old = base.path().join("Schwest");
+        write(&old.join("Modelle").join(MODEL_FILE), "modell");
+        // Ein gleichnamiger Eintrag, der kein Ordner ist, lässt das Umbenennen scheitern.
+        write(&base.path().join("Obelus"), "Datei");
+        match migrate_legacy_in(base.path()) {
+            Migration::Failed(text) => assert!(text.contains("Schwest"), "{text}"),
+            other => panic!("erwartet Failed, war {other:?}"),
+        }
+        assert_eq!(std::fs::read_to_string(old.join("Modelle").join(MODEL_FILE)).unwrap(), "modell");
     }
 }

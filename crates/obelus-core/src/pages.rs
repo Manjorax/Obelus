@@ -93,7 +93,7 @@ pub fn load_pdfium(dir: Option<&Path>) -> Result<Pdfium> {
     }
     Pdfium::bind_to_system_library()
         .map(Pdfium::new)
-        .map_err(|_| Error::msg(tr("Die PDF-Bibliothek (pdfium) fehlt. Bitte Schwest neu installieren.", "The PDF library (pdfium) is missing. Please reinstall Schwest.")))
+        .map_err(|_| Error::msg(tr("Die PDF-Bibliothek (pdfium) fehlt. Bitte Obelus neu installieren.", "The PDF library (pdfium) is missing. Please reinstall Obelus.")))
 }
 
 pub fn open<'a>(pdfium: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>> {
