@@ -4,6 +4,12 @@ Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+- Schwärzungsboxen waren am Zeilenende zu knapp: In einem eingebetteten Bild konnte die letzte Ziffer von „Tel: 0151 9876543“ sichtbar bleiben. Die Boxen reservieren jetzt etwa eine Zeichenbreite am Anfang und Ende jeder OCR-Zeile, und der Rand um eine Schwärzung wächst mit der Schrifthöhe (mindestens 4 px).
+
+### Added
+- Pixel-Leak-Test in der Testsuite: Synthetische Scan-Seiten (12 pt, 6 bis 7 pt, gedreht, verrauscht, am Seitenrand) werden geschwärzt, die Ausgabe-PDF wird gerendert, jeder Tintenpixel jeder Angabe muss schwarz sein, und die Ausgabe wird erneut per OCR gelesen.
+
 ### Changed
 - Das Änderungsprotokoll ist zweisprachig: `CHANGELOG.md` (Englisch) und `CHANGELOG.de.md` (Deutsch). Die Release-Notes enthalten beide Sprachen, Englisch zuerst. „Was ist neu“ in der App zeigt die Notes in der Sprache der Oberfläche; ältere Releases ohne Sprachtrennung erscheinen unverändert.
 

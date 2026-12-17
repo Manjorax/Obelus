@@ -4,6 +4,12 @@ All notable changes to Obelus are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+- Redaction boxes were too tight at the end of a line: in an embedded image, the last digit of "Tel: 0151 9876543" could stay visible. Boxes now reserve about one character width at the start and end of each OCR line, and the padding around a redaction grows with the text height (at least 4 px).
+
+### Added
+- Pixel leak test in the test suite: synthetic scan pages (12 pt, 6 to 7 pt, rotated, noisy, at the page edge) are redacted, the output PDF is rendered, every ink pixel of every secret must be black, and the output is read again with OCR.
+
 ### Changed
 - The changelog is now bilingual: `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German). Release notes contain both languages, English first. "What's new" in the app shows the notes in the interface language; older releases without a language split are shown unchanged.
 
