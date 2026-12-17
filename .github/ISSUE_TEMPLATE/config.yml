@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Sicherheitslücke melden
-    url: https://github.com/Manjorax/Schwest/security/advisories/new
+    url: https://github.com/Manjorax/Obelus/security/advisories/new
     about: Bitte Sicherheitsprobleme nicht öffentlich melden.

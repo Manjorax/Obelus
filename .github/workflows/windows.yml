@@ -53,10 +53,10 @@ jobs:
           python3 scripts/set_version.py --selftest
       - name: Kern testen
         env:
-          SCHWEST_PDFIUM_DIR: ${{ github.workspace }}/src-tauri/resources
-          SCHWEST_OCR_DIR: ${{ github.workspace }}/src-tauri/resources/ocr
-          SCHWEST_ORT_LIB: ${{ github.workspace }}/src-tauri/resources/libonnxruntime.so
-        run: cargo test -p schwest-core
+          OBELUS_PDFIUM_DIR: ${{ github.workspace }}/src-tauri/resources
+          OBELUS_OCR_DIR: ${{ github.workspace }}/src-tauri/resources/ocr
+          OBELUS_ORT_LIB: ${{ github.workspace }}/src-tauri/resources/libonnxruntime.so
+        run: cargo test -p obelus-core
 
   build:
     runs-on: windows-2022
@@ -73,7 +73,7 @@ jobs:
         run: |
           $version = python scripts/set_version.py --write
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "SCHWEST_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "OBELUS_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "Version: $version"
       - name: Laufzeitdateien laden (PDFium, llama.cpp, OCR-Modelle)
         run: python scripts/fetch_assets.py
@@ -92,7 +92,7 @@ jobs:
           Get-ChildItem target/release/bundle/nsis/*.exe | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
       - uses: actions/upload-artifact@v6
         with:
-          name: Schwest-Windows-x64
+          name: Obelus-Windows-x64
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
       - name: Release veröffentlichen
@@ -102,22 +102,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $built = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
-          $file = Join-Path $env:RUNNER_TEMP 'Schwest-Setup.exe'
+          $file = Join-Path $env:RUNNER_TEMP 'Obelus-Setup.exe'
           Copy-Item $built $file
           # Prüfsumme neben dem Installer: Die Update-Funktion der App vergleicht den Download damit.
           $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
           $sumFile = "$file.sha256"
-          [System.IO.File]::WriteAllText($sumFile, "$hash  Schwest-Setup.exe`n")
-          $tag = "v$env:SCHWEST_VERSION"
+          [System.IO.File]::WriteAllText($sumFile, "$hash  Obelus-Setup.exe`n")
+          $tag = "v$env:OBELUS_VERSION"
           # Jede Version bekommt ein eigenes Release; vorhandene bleiben unverändert.
           # Release-Notes aus CHANGELOG.md: neue Einträge aus [Unreleased] seit dem letzten Release.
           $env:PYTHONUTF8 = "1"
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          $changes = (python scripts/release_notes.py $env:SCHWEST_VERSION) -join "`n"
+          $changes = (python scripts/release_notes.py $env:OBELUS_VERSION) -join "`n"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $notesFile = Join-Path $env:RUNNER_TEMP 'notes.md'
           [System.IO.File]::WriteAllText($notesFile, "$changes`n`nWindows-Installer (x64). Alles Nötige ist enthalten, das Sprachmodell wird beim ersten Start einmalig geladen.`n")
-          gh release create $tag $file $sumFile --target $env:GITHUB_SHA --latest --title "Schwest $env:SCHWEST_VERSION" --notes-file $notesFile
+          gh release create $tag $file $sumFile --target $env:GITHUB_SHA --latest --title "Obelus $env:OBELUS_VERSION" --notes-file $notesFile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Das Handschrift-Modell ist ein reiner Daten-Anhang und nie das neueste Release.
           gh release edit hand-model-1 --prerelease --latest=false

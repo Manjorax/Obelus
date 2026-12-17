@@ -38,7 +38,7 @@ def write(version):
     cargo = ROOT / "src-tauri" / "Cargo.toml"
     cargo.write_text(re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', cargo.read_text(), count=1))
     lock = ROOT / "Cargo.lock"
-    lock.write_text(re.sub(r'(name = "schwest"\nversion = ")[^"]+(")', rf"\g<1>{version}\g<2>", lock.read_text(), count=1))
+    lock.write_text(re.sub(r'(name = "obelus"\nversion = ")[^"]+(")', rf"\g<1>{version}\g<2>", lock.read_text(), count=1))
 
 
 if __name__ == "__main__":

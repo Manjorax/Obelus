@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Erzeugt ein synthetisches deutsches Testkorpus (PDFs + Lösungs-JSON) für Schwest.
+"""Erzeugt ein synthetisches deutsches Testkorpus (PDFs + Lösungs-JSON) für Obelus.
 
 Alle Texte und Personen sind frei erfunden (Zufall mit festem Startwert). Das Korpus
 darf frei weitergegeben werden (CC0). Es wird nicht ins Repo eingecheckt, sondern bei

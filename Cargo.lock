@@ -2051,6 +2051,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "obelus"
+version = "0.1.0"
+dependencies = [
+ "obelus-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+]
+
+[[package]]
+name = "obelus-core"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "base64 0.22.1",
+ "fancy-regex",
+ "jpeg-encoder",
+ "ort",
+ "pdfium-render",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "objc2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2807,36 +2837,6 @@ dependencies = [
  "quote",
  "serde_derive_internals",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "schwest"
-version = "0.1.0"
-dependencies = [
- "schwest-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
-]
-
-[[package]]
-name = "schwest-core"
-version = "0.1.0"
-dependencies = [
- "ab_glyph",
- "base64 0.22.1",
- "fancy-regex",
- "jpeg-encoder",
- "ort",
- "pdfium-render",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "ureq",
 ]
 
 [[package]]

@@ -242,12 +242,12 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; 4. Custom page to ask user if he wants to reinstall/uninstall
 ;    only if a previous installation was detected
 !include "pages\reinstall.nsh"
-; Schwest: Eine neuere Version ersetzt die installierte direkt (wie beim Tauri-Updater), ohne
+; Obelus: Eine neuere Version ersetzt die installierte direkt (wie beim Tauri-Updater), ohne
 ; die Rückfrage „Vorher deinstallieren?“. Einstellungen und Sprachmodell liegen außerhalb des
 ; Programmordners und bleiben erhalten. Die Seite erscheint nur noch bei gleicher oder
 ; älterer Version (Neuinstallation, Reparatur, Downgrade) und bei einer alten WiX-Installation.
 ; Der Rest dieser Datei entspricht der Vorlage von tauri-bundler 2.11.1 (passend zu tauri-cli 2.13.1).
-Function PageReinstallSchwest
+Function PageReinstallObelus
   Call FindWixInstall
   ${If} $WixSearchResult == ""
     ReadRegStr $ExistingUninstallString SHCTX "${UNINSTKEY}" "UninstallString"
@@ -264,7 +264,7 @@ Function PageReinstallSchwest
   ${EndIf}
   Call PageReinstall
 FunctionEnd
-Page custom PageReinstallSchwest PageLeaveReinstall
+Page custom PageReinstallObelus PageLeaveReinstall
 
 ; 5. Choose install directory page
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
@@ -423,12 +423,36 @@ Var InstalledSize
 Var InstalledFileCount
 Var InstalledDirCount
 
+; Frühere Installation unter dem alten Namen (Schwest) entfernen: Sie hat einen eigenen Uninstall-Eintrag und
+; Ordner. Der Datenordner (Modelle, Protokoll) bleibt unberührt und wird von der App beim Start übernommen.
+Function RemoveLegacyInstall
+  Push $R0
+  Push $R1
+  Push $R2
+  ReadRegStr $R0 SHCTX "${WINDOWSUNINSTKEY}\Schwest" "UninstallString"
+  ${If} $R0 != ""
+    StrCpy $R1 $R0 -1 1
+    ${GetParent} $R1 $R2
+    ${If} ${FileExists} "$R1"
+      ExecWait '$R0 /S _?=$R2'
+      Delete "$R1"
+      RMDir "$R2"
+    ${EndIf}
+    DeleteRegKey SHCTX "${WINDOWSUNINSTKEY}\Schwest"
+  ${EndIf}
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
 Section Install
   SetOutPath $INSTDIR
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
+
+  Call RemoveLegacyInstall
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 

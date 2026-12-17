@@ -1,7 +1,7 @@
 //! Zeigt Funde und Markierungen einer PDF (nur Regeln): analyze_dump DATEI.pdf --ocr ORDNER --ort LIB --pdfium ORDNER
-use schwest_core::llm::{Detector, Finding, OpenAiEndpoint};
-use schwest_core::ocr::Ocr;
-use schwest_core::{pages, redact, Cancel, Result};
+use obelus_core::llm::{Detector, Finding, OpenAiEndpoint};
+use obelus_core::ocr::Ocr;
+use obelus_core::{pages, redact, Cancel, Result};
 use std::path::PathBuf;
 struct Nothing;
 impl Detector for Nothing {

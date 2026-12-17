@@ -1,6 +1,6 @@
 # Änderungsprotokoll
 
-Alle nennenswerten Änderungen an Schwest stehen hier. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen [Semantic Versioning](https://semver.org/lang/de/). Neue Einträge kommen in den Abschnitt **Unreleased**; aus ihm entstehen die Release-Notes (siehe [CONTRIBUTING.md](CONTRIBUTING.md)).
+Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen [Semantic Versioning](https://semver.org/lang/de/). Neue Einträge kommen in den Abschnitt **Unreleased**; aus ihm entstehen die Release-Notes (siehe [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## [Unreleased]
 
@@ -11,10 +11,11 @@ Alle nennenswerten Änderungen an Schwest stehen hier. Das Format folgt [Keep a 
 ### Added
 - Zweisprachig: Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache, umschaltbar unter Einstellungen → Sprache (System, Deutsch, English), sofort wirksam und gespeichert. Fehlermeldungen und die Platzhalter in pseudonymisierten PDFs („Address 1“ statt „Adresse 1“) folgen der Sprache. README gibt es auf Englisch (README.md) und Deutsch (README.de.md). Die Erkennungsregeln bleiben auf deutsche Dokumente abgestimmt.
 - „Was ist neu“: Der Update-Hinweis zeigt die Release-Notes aller Versionen seit der installierten, bevor man aktualisiert. Fehlen sie oder ist die Abfrage nicht möglich, bleibt der Bereich weg.
-- Update-Funktion: „Jetzt aktualisieren“ lädt den neuen Installer aus dem Release, prüft die SHA-256-Summe, startet ihn und beendet Schwest. Bei Fehler bleibt der Link zur Download-Seite. Zu jedem Installer wird eine `.sha256`-Datei veröffentlicht (#23).
+- Update-Funktion: „Jetzt aktualisieren“ lädt den neuen Installer aus dem Release, prüft die SHA-256-Summe, startet ihn und beendet Obelus. Bei Fehler bleibt der Link zur Download-Seite. Zu jedem Installer wird eine `.sha256`-Datei veröffentlicht (#23).
 - Dieses Änderungsprotokoll. Die Release-Notes eines Releases bestehen aus den neuen Einträgen dieses Abschnitts.
 
 ### Changed
+- Die App heißt jetzt **Obelus** (früher Schwest). Installer, Oberfläche, Dokumentation, Update-Prüfung und Download-Adressen verwenden den neuen Namen; der Installer heißt `Obelus-Setup.exe`. Beim ersten Start wird der Datenordner `%LOCALAPPDATA%\Schwest` (Sprachmodell, Zustimmung, Protokoll) nach `%LOCALAPPDATA%\Obelus` umbenannt, das Modell muss nicht neu geladen werden; Einstellungen bleiben erhalten. Der Installer entfernt eine vorhandene Installation unter dem alten Namen. Ältere Versionen weisen weiterhin auf neue Releases hin, laden den Installer aber nicht mehr selbst: Der Hinweis führt zur Download-Seite.
 - Reine Doku-Änderungen (Markdown, `docs/`, Lizenztexte, Issue-Vorlagen, Messskripte) lösen keinen Build und kein Release mehr aus. Ihre Einträge hier erscheinen im nächsten Release mit Produktänderung.
 
 ## [0.1.2] - 2026-12-17
@@ -37,12 +38,12 @@ Erste Version der neu gebauten Rust-App (Tauri).
 - Handschrift: unsichere und unlesbare Zeilen sowie Tinte ohne Text (Unterschriften, Stempel) werden markiert; zweite Lesung mit einem deutschen Handschriftmodell (TrOCR) auf unsicheren Zeilen (#9, #10).
 - Unterschriften sind in der Prüfansicht eigene Treffer, vorausgewählt und abwählbar; selbst gezogene Bereiche lassen sich wieder entfernen (#16).
 - Update-Prüfung mit Knopf und optional beim Start, ohne Installation und ohne Übertragung von Inhalten (#20).
-- Protokolldatei `%LOCALAPPDATA%\Schwest\Protokoll\schwest.log`, abgefangene Abstürze mit Fehlermeldung, Knopf „Protokoll öffnen“ (#19).
+- Protokolldatei `%LOCALAPPDATA%\Obelus\Protokoll\obelus.log`, abgefangene Abstürze mit Fehlermeldung, Knopf „Protokoll öffnen“ (#19).
 - Messprogramm und Ergebnisse (`docs/TESTS.md`, `docs/HANDSCHRIFT.md`), Lizenzhinweise und Lizenztexte der Bibliotheken (#4, #5, #8, #9).
 - Windows-Installer über GitHub Actions, README, Community-Dateien und Abzeichen (#1, #2).
 
 ### Changed
-- Bundle-Kennung `de.schwest.desktop` statt `de.schwest.app` (#14).
+- Bundle-Kennung `de.obelus.desktop` statt `de.obelus.app` (#14).
 - Installer-Releases tragen den Tag `v<Version>`, das Handschrift-Modell liegt als eigenes Pre-release `hand-model-1` (#17).
 - GitHub-Actions auf Node 24 gehoben; Zeitgrenze des Tests `huge_text_stays_fast` auf 90 s (#11, #12).
 - README: ehrliche Grenzen bei Handschrift, Hinweis zur SmartScreen-Warnung (#9, #15).
@@ -53,7 +54,7 @@ Erste Version der neu gebauten Rust-App (Tauri).
 - Fotos (Fenster, Fassaden) wurden als Unterschrift erkannt; die Tintensuche läuft nur noch auf dokumentartigen Seiten (#18).
 - Download-Link in der README und fehlerhafte Startseiten-Demo (#6, #12).
 
-[Unreleased]: https://github.com/Manjorax/Schwest/compare/v0.1.2...HEAD
-[0.1.2]: https://github.com/Manjorax/Schwest/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/Manjorax/Schwest/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/Manjorax/Schwest/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Manjorax/Obelus/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Manjorax/Obelus/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/Manjorax/Obelus/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/Manjorax/Obelus/releases/tag/v0.1.0

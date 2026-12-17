@@ -1,9 +1,9 @@
 [package]
-name = "schwest-core"
+name = "obelus-core"
 version = "0.1.0"
 edition = "2021"
 license-file = "../../LICENSE"
-description = "Erkennung, Schwärzung und PDF-Ausgabe für Schwest"
+description = "Erkennung, Schwärzung und PDF-Ausgabe für Obelus"
 
 [dependencies]
 fancy-regex = "0.14"

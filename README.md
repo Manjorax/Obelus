@@ -2,30 +2,32 @@
 
 [Deutsch](README.de.md) · **English**
 
-# Schwest
+# Obelus
+
+*Formerly named Schwest.*
 
 **Redacts confidential details in PDFs, permanently, on your own computer and without the cloud.**
 
-[![Windows installer](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml/badge.svg)](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/github/v/release/Manjorax/Schwest?label=Release)](https://github.com/Manjorax/Schwest/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Manjorax/Schwest/total?label=Downloads)](https://github.com/Manjorax/Schwest/releases)
+[![Windows installer](https://github.com/Manjorax/Obelus/actions/workflows/windows.yml/badge.svg)](https://github.com/Manjorax/Obelus/actions/workflows/windows.yml)
+[![Release](https://img.shields.io/github/v/release/Manjorax/Obelus?label=Release)](https://github.com/Manjorax/Obelus/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Manjorax/Obelus/total?label=Downloads)](https://github.com/Manjorax/Obelus/releases)
 [![License: free, no sale](https://img.shields.io/badge/License-free%2C%20no%20sale-blue)](LICENSE)
 ![Platform: Windows 10/11 x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4)
 ![Processing: local](https://img.shields.io/badge/Processing-local-2ea44f)
 
-[**⬇ Download Schwest (Windows)**](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe)
+[**⬇ Download Obelus (Windows)**](https://github.com/Manjorax/Obelus/releases/latest/download/Obelus-Setup.exe)
 
 </div>
 
 <!-- TODO: Demo-Animation docs/screenshots/demo.gif (ca. 900 px breit, unter 5 MB) -->
 
-![Schwest start screen](docs/screenshots/start.png)
+![Obelus start screen](docs/screenshots/start.png)
 
 _Preview of the interface with sample data._
 
 <!-- TODO: Screenshot der Prüfansicht docs/screenshots/pruefansicht.png -->
 
-## Why Schwest?
+## Why Obelus?
 
 - **Your document never leaves your computer.** Text recognition and the language model run locally. There is no account, no cloud and no telemetry. After the one-time model download, everything works offline.
 - **Truly redacted, not just covered.** The output consists of newly rendered page images. The redacted content is no longer in the PDF.
@@ -35,7 +37,7 @@ _Preview of the interface with sample data._
 
 ## Contents
 
-- [Why Schwest?](#why-schwest)
+- [Why Obelus?](#why-obelus)
 - [Features](#features)
 - [Installation](#installation)
 - [Usage](#usage)
@@ -51,28 +53,28 @@ _Preview of the interface with sample data._
 - **Text and scanned PDFs:** documents with a text layer as well as image PDFs from a scanner. Text recognition (OCR) runs locally.
 - **Detection of sensitive details:** a language model plus fixed rules for known labels such as ID, registration and case numbers. You can add your own terms.
 - **Review before saving:** the review view shows every finding. You can remove hits and add more by clicking a word, dragging a rectangle or searching for a term. Only then is the new PDF created.
-- **Pseudonymize (optional):** instead of black boxes, Schwest inserts placeholders such as “Person 1”. Identical details get the same placeholder in all files of the same run. The switch is in the settings and is off by default.
+- **Pseudonymize (optional):** instead of black boxes, Obelus inserts placeholders such as “Person 1”. Identical details get the same placeholder in all files of the same run. The switch is in the settings and is off by default.
 - **Permanent redaction:** the output contains only newly rendered page images. The redacted content is no longer in the PDF.
-- **Local first:** after the one-time model download, Schwest works offline.
+- **Local first:** after the one-time model download, Obelus works offline.
 - **German and English:** the interface follows the system language and can be switched in the settings (German, English or system). The detection rules are tuned for German documents. English documents have not been measured yet (see [limits](#limits-and-responsibility)).
 - **Originals stay unchanged:** results are saved as `*_geschwaerzt.pdf` in a separate output folder.
 
 ## Installation
 
-1. [Download Schwest-Setup.exe](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe).
-2. Open the installer. It sets up Schwest for the current user, no administrator rights needed.
+1. [Download Obelus-Setup.exe](https://github.com/Manjorax/Obelus/releases/latest/download/Obelus-Setup.exe).
+2. Open the installer. It sets up Obelus for the current user, no administrator rights needed.
 
-**About Windows SmartScreen:** the installer is not digitally signed because Schwest has no code-signing certificate. Windows therefore shows “Windows protected your PC” on launch. This is common for unsigned programs, but it also means Windows cannot confirm the origin. Download the installer only from this releases page. If you trust it, choose **More info** and then **Run anyway**. The source code and build instructions are in this repository.
+**About Windows SmartScreen:** the installer is not digitally signed because Obelus has no code-signing certificate. Windows therefore shows “Windows protected your PC” on launch. This is common for unsigned programs, but it also means Windows cannot confirm the origin. Download the installer only from this releases page. If you trust it, choose **More info** and then **Run anyway**. The source code and build instructions are in this repository.
 
 **Requirements:** Windows 10 or 11 (x64). 16 GB of RAM is recommended. A dedicated graphics card is not needed.
 
-Schwest brings everything it needs, including llama.cpp. No setup or separate server is required. For the first batch, Schwest asks you to accept the Gemma terms, then downloads the default model **Gemma 3 4B IT** (Q4_K_M, about 2.5 GB) once and checks its SHA-256 sum. This needs internet access and free disk space. The model is then stored under `%LOCALAPPDATA%\Schwest\Modelle`. It is subject to the [Gemma Terms of Use](https://ai.google.dev/gemma/terms).
+Obelus brings everything it needs, including llama.cpp. No setup or separate server is required. For the first batch, Obelus asks you to accept the Gemma terms, then downloads the default model **Gemma 3 4B IT** (Q4_K_M, about 2.5 GB) once and checks its SHA-256 sum. This needs internet access and free disk space. The model is then stored under `%LOCALAPPDATA%\Obelus\Modelle`. It is subject to the [Gemma Terms of Use](https://ai.google.dev/gemma/terms).
 
 ## Usage
 
 1. Drag PDFs or a folder onto the window, or add them with **Choose PDFs** or **Choose a whole folder**.
 2. Optionally add known names and other terms, separated by commas, under **Settings → Also redact**.
-3. Click **Redact**. Schwest looks for the spots and shows them for review.
+3. Click **Redact**. Obelus looks for the spots and shows them for review.
 4. Use **Review** to remove or add spots, then **Redact and save**. **Save** accepts all found spots without review.
 5. Look at the results with **Open** and **check them before passing them on**.
 
@@ -81,16 +83,16 @@ The language can be changed under **Settings → Language** and takes effect imm
 ## Privacy and models
 
 - **Local:** PDF contents, recognized text and hits are processed only on this computer. The language model runs through the bundled llama.cpp, text recognition through ONNX Runtime.
-- **Only download:** for the first batch, Schwest downloads the language model **Gemma 3 4B IT** (about 2.5 GB) once and checks the SHA-256 sum. Before that it asks you to accept the [Gemma Terms of Use](https://ai.google.dev/gemma/terms). After that no internet is needed.
-- **Update check:** on request, Schwest asks GitHub for a newer version. Only the request with the IP address is transmitted, no files or contents. The check on start can be turned off (see [Updates](#updates)).
+- **Only download:** for the first batch, Obelus downloads the language model **Gemma 3 4B IT** (about 2.5 GB) once and checks the SHA-256 sum. Before that it asks you to accept the [Gemma Terms of Use](https://ai.google.dev/gemma/terms). After that no internet is needed.
+- **Update check:** on request, Obelus asks GitHub for a newer version. Only the request with the IP address is transmitted, no files or contents. The check on start can be turned off (see [Updates](#updates)).
 - **Log without contents:** the local log contains program steps and errors, but no file names or document contents (see [If something goes wrong](#if-something-goes-wrong)).
 - **Models and licenses:** all libraries and models with their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## What the output contains
 
-Schwest permanently redacts detected spots in the page images. For detected spots in scans, the whole OCR line is covered. The text layer, attachments, forms, links and metadata of the original are not carried over.
+Obelus permanently redacts detected spots in the page images. For detected spots in scans, the whole OCR line is covered. The text layer, attachments, forms, links and metadata of the original are not carried over.
 
-With **Make the result searchable** (in the settings), Schwest additionally creates a new, invisible text layer. It is recognized only from the already redacted output. Lines that touch a redaction are left out as a precaution. This takes some time and runs locally.
+With **Make the result searchable** (in the settings), Obelus additionally creates a new, invisible text layer. It is recognized only from the already redacted output. Lines that touch a redaction are left out as a precaution. This takes some time and runs locally.
 
 ## Limits and responsibility
 
@@ -98,7 +100,7 @@ With **Make the result searchable** (in the settings), Schwest additionally crea
 > Automatic detection can miss content or redact too much. Check every result before you pass it on.
 
 - Language of the documents: the fixed rules (addresses, date formats, labels such as “Name:”) are tuned for German documents. The language model is instructed for German and English text, but the hit rate on English documents has not been measured. Phone numbers, email addresses, IBANs and card numbers do not depend on the language.
-- Handwriting: with the optional handwriting model (`ocr/hand`, +63 MB), Schwest reads uncertain lines a second time. On German sample lines the character error rate dropped from 12 % to 4 %, but that figure is too optimistic because the model probably knows these lines from its training. Other people's handwriting, short single values and stamps stay weak. The review view marks uncertain spots, illegible writing and signatures with a yellow dashed outline; a click redacts them. Numbers and limits: [docs/HANDSCHRIFT.md](docs/HANDSCHRIFT.md) (German).
+- Handwriting: with the optional handwriting model (`ocr/hand`, +63 MB), Obelus reads uncertain lines a second time. On German sample lines the character error rate dropped from 12 % to 4 %, but that figure is too optimistic because the model probably knows these lines from its training. Other people's handwriting, short single values and stamps stay weak. The review view marks uncertain spots, illegible writing and signatures with a yellow dashed outline; a click redacts them. Numbers and limits: [docs/HANDSCHRIFT.md](docs/HANDSCHRIFT.md) (German).
 - Poorly legible scans, small print and unusual layouts are also difficult.
 - The number of redacted spots counts areas, not sensitive details.
 - Pages without recognized text and model suggestions without a matching location appear in the status of the file concerned.
@@ -110,25 +112,25 @@ Bug reports, ideas and code contributions are welcome. See [CONTRIBUTING.md](CON
 
 ## License
 
-Schwest is **source available but not open-source software** in the sense of the OSI definition, because selling it is prohibited.
+Obelus is **source available but not open-source software** in the sense of the OSI definition, because selling it is prohibited.
 
-Schwest may be used, modified and passed on free of charge, including for professional use. **Selling the app and modified versions is prohibited.** The exact text is in [LICENSE](LICENSE). Libraries and models keep their [own license terms](THIRD_PARTY.md).
+Obelus may be used, modified and passed on free of charge, including for professional use. **Selling the app and modified versions is prohibited.** The exact text is in [LICENSE](LICENSE). Libraries and models keep their [own license terms](THIRD_PARTY.md).
 
 Versions already published under the GNU AGPL v3 (up to and including source state `5ff3f43`) keep the rights from their [license at the time](licenses/legacy-AGPL-3.0.txt). The current installer contains PDFium instead of the earlier AGPL PDF library.
 
-On first start, Schwest downloads the Gemma 3 language model. The [Gemma Terms of Use](https://ai.google.dev/gemma/terms) and the [Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy) apply. Details are in [THIRD_PARTY.md](THIRD_PARTY.md).
+On first start, Obelus downloads the Gemma 3 language model. The [Gemma Terms of Use](https://ai.google.dev/gemma/terms) and the [Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy) apply. Details are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Technology
 
-Schwest is written in Rust (Tauri 2, PDFium, ocrs, bundled llama.cpp with Gemma 3) and is ready to use without Ollama or a custom endpoint. Reasoning and open points are in [docs/TECHSTACK.md](docs/TECHSTACK.md) (German).
+Obelus is written in Rust (Tauri 2, PDFium, ocrs, bundled llama.cpp with Gemma 3) and is ready to use without Ollama or a custom endpoint. Reasoning and open points are in [docs/TECHSTACK.md](docs/TECHSTACK.md) (German).
 
 ## If something goes wrong
 
-Schwest writes a log with program steps and errors, but without file names or contents, to `%LOCALAPPDATA%\Schwest\Protokoll\schwest.log`. In the app, **Open log** opens the folder. For a crash without a message, the Windows Event Viewer also helps (Windows Logs, Application, source “Application Error”) with the faulting module and exception code.
+Obelus writes a log with program steps and errors, but without file names or contents, to `%LOCALAPPDATA%\Obelus\Protokoll\obelus.log`. In the app, **Open log** opens the folder. For a crash without a message, the Windows Event Viewer also helps (Windows Logs, Application, source “Application Error”) with the faulting module and exception code.
 
 ## Updates
 
-Schwest can check for a newer version (Settings → “Check for updates”) and, if you wish, does so on start. It queries the public release information on GitHub. No files or contents are transmitted, only the request itself with the IP address. When a new version exists, a notice appears. **Update now** downloads the installer from GitHub (from this project only), compares it with the SHA-256 checksum published with the release, starts it and closes Schwest. Without a checksum in the release, or on an error, the link to the download page remains. There is no background update: it happens only when you click. The checksum protects against damaged downloads, but it is not a digital signature. The check on start can be turned off in the settings.
+Obelus can check for a newer version (Settings → “Check for updates”) and, if you wish, does so on start. It queries the public release information on GitHub. No files or contents are transmitted, only the request itself with the IP address. When a new version exists, a notice appears. **Update now** downloads the installer from GitHub (from this project only), compares it with the SHA-256 checksum published with the release, starts it and closes Obelus. Without a checksum in the release, or on an error, the link to the download page remains. There is no background update: it happens only when you click. The checksum protects against damaged downloads, but it is not a digital signature. The check on start can be turned off in the settings.
 
 ## Versions
 

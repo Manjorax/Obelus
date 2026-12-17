@@ -1,11 +1,11 @@
 //! Ende-zu-Ende-Tests mit echtem PDFium (und echter OCR, wenn Modelle vorhanden sind).
-//! Laufen nur mit SCHWEST_PDFIUM_DIR (Ordner mit der PDFium-Bibliothek); OCR zusätzlich mit
-//! SCHWEST_OCR_DIR (Modelle) und SCHWEST_ORT_LIB (ONNX-Runtime-Bibliothek).
-use schwest_core::geom::{Rect, Segment};
-use schwest_core::llm::{Detector, Finding};
-use schwest_core::marks::{Kind, Pseudonyms};
-use schwest_core::redact::{analyze, export, find_text, redact, Mode, Options, Stage};
-use schwest_core::{ocr::Ocr, pages, Cancel, Result};
+//! Laufen nur mit OBELUS_PDFIUM_DIR (Ordner mit der PDFium-Bibliothek); OCR zusätzlich mit
+//! OBELUS_OCR_DIR (Modelle) und OBELUS_ORT_LIB (ONNX-Runtime-Bibliothek).
+use obelus_core::geom::{Rect, Segment};
+use obelus_core::llm::{Detector, Finding};
+use obelus_core::marks::{Kind, Pseudonyms};
+use obelus_core::redact::{analyze, export, find_text, redact, Mode, Options, Stage};
+use obelus_core::{ocr::Ocr, pages, Cancel, Result};
 use std::path::{Path, PathBuf};
 
 struct Fixed(Vec<Finding>);
@@ -34,8 +34,8 @@ fn no_progress(_: Stage, _: usize, _: usize) {}
 // PDFium darf pro Prozess nur einmal gebunden werden, deshalb ein gemeinsamer Test.
 #[test]
 fn end_to_end() {
-    let Some(dir) = std::env::var_os("SCHWEST_PDFIUM_DIR").map(PathBuf::from) else {
-        return eprintln!("übersprungen: SCHWEST_PDFIUM_DIR nicht gesetzt");
+    let Some(dir) = std::env::var_os("OBELUS_PDFIUM_DIR").map(PathBuf::from) else {
+        return eprintln!("übersprungen: OBELUS_PDFIUM_DIR nicht gesetzt");
     };
     let pdfium = pages::load_pdfium(Some(&dir)).unwrap();
     let off = Ocr::disabled();
@@ -96,7 +96,7 @@ fn end_to_end() {
     let _ = analyze;
 
     // 5. Unsichtbare Textebene wird von PDFium gelesen.
-    let mut pdf = schwest_core::pdfout::ImagePdf::new(Vec::new()).unwrap();
+    let mut pdf = obelus_core::pdfout::ImagePdf::new(Vec::new()).unwrap();
     let white = vec![255u8; 40 * 20 * 3];
     let seg = Segment { text: "Grüße Welt".into(), rect: Rect { left: 2.0, top: 2.0, right: 38.0, bottom: 12.0 } };
     pdf.add(&white, 40, 20, 40.0, 20.0, &[seg]).unwrap();
@@ -106,7 +106,7 @@ fn end_to_end() {
     assert!(doc.pages().get(0).unwrap().text().unwrap().all().contains("Grüße Welt"));
 
     // 6. Echte OCR, wenn Modelle vorhanden sind.
-    let (Some(models), Some(lib)) = (std::env::var_os("SCHWEST_OCR_DIR"), std::env::var_os("SCHWEST_ORT_LIB")) else { return };
+    let (Some(models), Some(lib)) = (std::env::var_os("OBELUS_OCR_DIR"), std::env::var_os("OBELUS_ORT_LIB")) else { return };
     let ocr = Ocr::load(Path::new(&models), Path::new(&lib)).unwrap();
     let doc = pages::open(&pdfium, &fixture("umlaute.pdf")).unwrap();
     let image = pages::render(&doc.pages().get(0).unwrap(), 3.0).unwrap();
@@ -116,7 +116,7 @@ fn end_to_end() {
     let all = all.join("\n");
     // Scan-Seite ohne Textebene, daraus Schwärzung und Suchebene.
     let scan = out.path().join("scan.pdf");
-    let mut pdf = schwest_core::pdfout::ImagePdf::new(Vec::new()).unwrap();
+    let mut pdf = obelus_core::pdfout::ImagePdf::new(Vec::new()).unwrap();
     pdf.add(&image.rgb, image.width, image.height, 400.0, 200.0, &[]).unwrap();
     std::fs::write(&scan, pdf.finish().unwrap()).unwrap();
     let options = Options { searchable: true, ..Default::default() };

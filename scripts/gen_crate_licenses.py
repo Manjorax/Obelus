@@ -30,10 +30,10 @@ def main():
                       key=lambda p: (p["name"], p["version"]))
     missing = []
     parts = [
-        "Lizenzen der in Schwest enthaltenen Rust-Bibliotheken\n"
+        "Lizenzen der in Obelus enthaltenen Rust-Bibliotheken\n"
         "======================================================\n"
         "Jede Bibliothek steht unter den angegebenen Lizenzen. Wo eine Bibliothek mehrere Lizenzen zur Wahl\n"
-        "anbietet, gilt die jeweils freizügigste für Schwest. Quelltexte: https://crates.io/crates/NAME\n"
+        "anbietet, gilt die jeweils freizügigste für Obelus. Quelltexte: https://crates.io/crates/NAME\n"
     ]
     for p in packages:
         folder = Path(p["manifest_path"]).parent

@@ -1,11 +1,11 @@
 // Kein Konsolenfenster unter Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use schwest_core::lang::tr;
-use schwest_core::marks::{Mark, Pseudonyms};
-use schwest_core::ocr::Ocr;
-use schwest_core::redact::{self, Analysis, Attention, Mode, Options, PageInfo, Stage, Word};
-use schwest_core::{pages, runtime, Cancel, Error};
+use obelus_core::lang::tr;
+use obelus_core::marks::{Mark, Pseudonyms};
+use obelus_core::ocr::Ocr;
+use obelus_core::redact::{self, Analysis, Attention, Mode, Options, PageInfo, Stage, Word};
+use obelus_core::{pages, runtime, Cancel, Error};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
@@ -55,19 +55,19 @@ struct Review {
     blank_pages: usize,
 }
 
-/// Protokolldatei `%LOCALAPPDATA%\Schwest\Protokoll\schwest.log`. Enthält nur Programmschritte und
+/// Protokolldatei `%LOCALAPPDATA%\Obelus\Protokoll\obelus.log`. Enthält nur Programmschritte und
 /// Fehlermeldungen, keine Dateinamen, Pfade der Nutzerdateien oder Inhalte.
 fn log_dir() -> PathBuf {
-    runtime::model_directory().parent().map(|p| p.join("Protokoll")).unwrap_or_else(|| std::env::temp_dir().join("Schwest"))
+    runtime::model_directory().parent().map(|p| p.join("Protokoll")).unwrap_or_else(|| std::env::temp_dir().join("Obelus"))
 }
 
 fn log(line: &str) {
     let dir = log_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let file = dir.join("schwest.log");
+    let file = dir.join("obelus.log");
     // Bei über 512 KB wird die alte Datei ersetzt, damit das Protokoll klein bleibt.
     if file.metadata().map(|m| m.len() > 512 * 1024).unwrap_or(false) {
-        let _ = std::fs::rename(&file, dir.join("schwest.alt.log"));
+        let _ = std::fs::rename(&file, dir.join("obelus.alt.log"));
     }
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
@@ -92,10 +92,10 @@ fn guarded<T>(step: &str, work: impl FnOnce() -> Result<T, Error>) -> Result<T, 
         Err(p) => {
             let text = panic_text(p.as_ref());
             log(&format!("Absturz bei „{step}“: {text}"));
-            Err(Error::msg(if schwest_core::lang::is_english() {
-                format!("Unexpected error in \"{step}\": {text}. Details are in the log (Schwest → \"Open log\").")
+            Err(Error::msg(if obelus_core::lang::is_english() {
+                format!("Unexpected error in \"{step}\": {text}. Details are in the log (Obelus → \"Open log\").")
             } else {
-                format!("Unerwarteter Fehler bei „{step}“: {text}. Details stehen im Protokoll (Schwest → „Protokoll öffnen“).")
+                format!("Unerwarteter Fehler bei „{step}“: {text}. Details stehen im Protokoll (Obelus → „Protokoll öffnen“).")
             }))
         }
     }
@@ -106,7 +106,7 @@ fn guarded<T>(step: &str, work: impl FnOnce() -> Result<T, Error>) -> Result<T, 
 async fn check_update() -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
         log("Update-Abfrage");
-        let u = guarded("Update prüfen", || schwest_core::update::check(env!("CARGO_PKG_VERSION"), schwest_core::update::LATEST_URL))?;
+        let u = guarded("Update prüfen", || obelus_core::update::check(env!("CARGO_PKG_VERSION"), obelus_core::update::LATEST_URL))?;
         Ok(json!({"current": u.current, "latest": u.latest, "newer": u.newer, "page": u.page, "installer": u.installer.as_ref().map(|i| i.0.clone()), "checksum": u.installer.as_ref().map(|i| i.1.clone()), "notes": u.notes.iter().map(|(v, b)| json!({"version": v, "body": b})).collect::<Vec<_>>()}))
     })
     .await
@@ -115,11 +115,11 @@ async fn check_update() -> Result<serde_json::Value, String> {
 }
 
 /// Lädt den neuen Installer (nur von diesem Projekt auf GitHub), prüft die SHA-256-Summe,
-/// startet ihn und beendet Schwest, damit der Installer die Dateien ersetzen kann.
+/// startet ihn und beendet Obelus, damit der Installer die Dateien ersetzen kann.
 #[tauri::command]
 async fn install_update(app: AppHandle, state: State<'_, Shared>, installer: String, checksum: String) -> Result<(), String> {
-    let prefix = schwest_core::update::PAGE_PREFIX;
-    if !installer.starts_with(prefix) || !checksum.starts_with(prefix) || !installer.ends_with(schwest_core::update::INSTALLER_NAME) {
+    let prefix = obelus_core::update::PAGE_PREFIX;
+    if !installer.starts_with(prefix) || !checksum.starts_with(prefix) || !installer.ends_with(obelus_core::update::INSTALLER_NAME) {
         return Err(tr("Diese Adresse darf nicht geladen werden.", "This address may not be downloaded from.").into());
     }
     if *state.busy.lock().map_err(|_| tr("Interner Fehler.", "Internal error."))? {
@@ -128,9 +128,9 @@ async fn install_update(app: AppHandle, state: State<'_, Shared>, installer: Str
     let handle = app.clone();
     let path = tauri::async_runtime::spawn_blocking(move || {
         log("Update wird geladen");
-        let dir = std::env::temp_dir().join("Schwest-Update");
+        let dir = std::env::temp_dir().join("Obelus-Update");
         guarded("Update laden", || {
-            schwest_core::update::download_installer(&dir, &installer, &checksum, &Cancel::default(), &mut |percent| emit(&handle, json!({"kind": "update_progress", "percent": percent})))
+            obelus_core::update::download_installer(&dir, &installer, &checksum, &Cancel::default(), &mut |percent| emit(&handle, json!({"kind": "update_progress", "percent": percent})))
         })
     })
     .await
@@ -145,7 +145,7 @@ async fn install_update(app: AppHandle, state: State<'_, Shared>, installer: Str
 /// Öffnet eine Seite dieses Projekts im Browser (andere Adressen werden abgelehnt).
 #[tauri::command]
 fn open_release_page(url: String) -> Result<(), String> {
-    if !url.starts_with(schwest_core::update::PAGE_PREFIX) {
+    if !url.starts_with(obelus_core::update::PAGE_PREFIX) {
         return Err(tr("Diese Adresse darf nicht geöffnet werden.", "This address may not be opened.").into());
     }
     let (program, args): (&str, Vec<&str>) = if cfg!(windows) { ("explorer", vec![&url]) } else if cfg!(target_os = "macos") { ("open", vec![&url]) } else { ("xdg-open", vec![&url]) };
@@ -160,7 +160,7 @@ fn open_log() -> Result<(), String> {
 }
 
 fn resources(app: &AppHandle) -> PathBuf {
-    if let Some(dir) = std::env::var_os("SCHWEST_RESOURCES") {
+    if let Some(dir) = std::env::var_os("OBELUS_RESOURCES") {
         return dir.into();
     }
     app.path().resource_dir().unwrap_or_default().join("resources")
@@ -170,7 +170,7 @@ fn emit(app: &AppHandle, payload: serde_json::Value) {
     let _ = app.emit("job", payload);
 }
 
-fn pdfium(app: &AppHandle) -> Result<&'static schwest_core::Pdfium, Error> {
+fn pdfium(app: &AppHandle) -> Result<&'static obelus_core::Pdfium, Error> {
     pages::shared_pdfium(Some(&resources(app)))
 }
 
@@ -221,13 +221,13 @@ fn describe(app: &AppHandle, paths: Vec<PathBuf>) -> Vec<FileInfo> {
 /// Stellt die Sprache der Meldungen und Platzhalter um ("de" oder "en").
 #[tauri::command]
 fn set_language(code: String) {
-    schwest_core::lang::set(&code);
+    obelus_core::lang::set(&code);
 }
 
 #[tauri::command]
 fn default_output_dir() -> String {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
-    home.join("Schwest-Export").to_string_lossy().into_owned()
+    home.join("Obelus-Export").to_string_lossy().into_owned()
 }
 
 #[tauri::command]
@@ -305,7 +305,7 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
         let progress = &mut |stage: Stage, page: usize, total: usize| match stage {
             Stage::Detect => emit(app, json!({"kind": "page", "path": file, "page": page, "total": total})),
             Stage::Write => emit(app, json!({"kind": "writing", "path": file, "page": page, "total": total})),
-            Stage::Searchable => status(if schwest_core::lang::is_english() { format!("Making page {page} of {total} searchable …") } else { format!("Seite {page} von {total} wird durchsuchbar gemacht …") }),
+            Stage::Searchable => status(if obelus_core::lang::is_english() { format!("Making page {page} of {total} searchable …") } else { format!("Seite {page} von {total} wird durchsuchbar gemacht …") }),
         };
         let analysis = match guarded("Datei analysieren", || redact::analyze(pdfium, &ocr, &gemma.endpoint, Path::new(file), &job.terms, &cancel, progress)) {
             Ok(a) => a,
@@ -358,7 +358,7 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
         let result = catch_unwind(AssertUnwindSafe(|| run_job(&app, &shared, job))).unwrap_or_else(|p| {
             let text = panic_text(p.as_ref());
             log(&format!("Absturz im Auftrag: {text}"));
-            Err(Error::msg(if schwest_core::lang::is_english() { format!("Unexpected error: {text}. Details are in the log.") } else { format!("Unerwarteter Fehler: {text}. Details stehen im Protokoll.") }))
+            Err(Error::msg(if obelus_core::lang::is_english() { format!("Unexpected error: {text}. Details are in the log.") } else { format!("Unerwarteter Fehler: {text}. Details stehen im Protokoll.") }))
         });
         if let Err(e) = &result {
             log(&format!("Auftrag beendet mit Fehler: {e}"));
@@ -444,6 +444,12 @@ fn main() {
     std::panic::set_hook(Box::new(|info| {
         log(&format!("PANIK: {info}\n{}", std::backtrace::Backtrace::force_capture()));
     }));
+    match runtime::init_data_directory() {
+        runtime::Migration::Nothing => {}
+        runtime::Migration::Renamed => log("Datenordner des früheren Namens (Schwest) nach Obelus umbenannt"),
+        runtime::Migration::Merged { old_removed } => log(&format!("Datenordner des früheren Namens (Schwest) übernommen, alter Ordner entfernt: {old_removed}")),
+        runtime::Migration::Failed(text) => log(&format!("Datenordner des früheren Namens konnte nicht übernommen werden, der alte Ordner wird weiter verwendet. {text}")),
+    }
     log(&format!("Start, Version {}, {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

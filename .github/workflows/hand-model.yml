@@ -35,4 +35,4 @@ jobs:
           gh release delete hand-model-1 --yes --cleanup-tag || true
           gh release create hand-model-1 hand-model-1.zip hand-model-1.zip.sha256 --latest=false --prerelease \
             --title "Handschrift-Modell 1 (TrOCR klein, ONNX int8)" \
-            --notes "Optionales Handschriftmodell für Schwest (ocr/hand). EpsilonGreedy/TrOCR_small_german_handwritten (AFL-3.0), abgeleitet von microsoft/trocr-small-handwritten (MIT), in ONNX umgewandelt und auf int8 quantisiert (scripts/export_hand_model.py). Prüfsumme in hand-model-1.zip.sha256."
+            --notes "Optionales Handschriftmodell für Obelus (ocr/hand). EpsilonGreedy/TrOCR_small_german_handwritten (AFL-3.0), abgeleitet von microsoft/trocr-small-handwritten (MIT), in ONNX umgewandelt und auf int8 quantisiert (scripts/export_hand_model.py). Prüfsumme in hand-model-1.zip.sha256."

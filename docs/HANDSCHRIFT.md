@@ -1,6 +1,6 @@
 # Handschrift: Messung, Markierung, Grenzen
 
-Handschrift liest Schwest nur eingeschränkt. Die OCR (PaddleOCR PP-OCRv5 Latein) ist für Druckschrift trainiert. Statt Handschrift schlecht zu lesen und still zu übergehen, markiert Schwest solche Stellen jetzt in der Prüfansicht (gelb gestrichelt). Ein Klick darauf legt eine Schwärzung über die Stelle.
+Handschrift liest Obelus nur eingeschränkt. Die OCR (PaddleOCR PP-OCRv5 Latein) ist für Druckschrift trainiert. Statt Handschrift schlecht zu lesen und still zu übergehen, markiert Obelus solche Stellen jetzt in der Prüfansicht (gelb gestrichelt). Ein Klick darauf legt eine Schwärzung über die Stelle.
 
 ## Datenquellen (nichts davon liegt im Repo)
 
@@ -18,7 +18,7 @@ python3 scripts/fetch_assets.py --platform linux          # OCR-Modelle, PDFium,
 python3 scripts/export_hand_model.py                      # optional: Handschriftmodell (nach ocr/hand)
 # Datensätze laden (siehe Tabelle), dann in PDFs mit Lösungsdateien umwandeln:
 python3 scripts/eval/prep_handwriting.py --lines SHARD.parquet --forms FORMULARORDNER --out /tmp/hw/pdfs
-cargo run --release -p schwest-core --example scan_dump -- /tmp/hw/pdfs \
+cargo run --release -p obelus-core --example scan_dump -- /tmp/hw/pdfs \
   --ocr src-tauri/resources/ocr --ort src-tauri/resources/libonnxruntime.so --pdfium src-tauri/resources > /tmp/hw/dump.jsonl
 python3 scripts/eval/handwriting_eval.py /tmp/hw/pdfs /tmp/hw/dump.jsonl
 ```
@@ -43,7 +43,7 @@ python3 scripts/eval/handwriting_eval.py /tmp/hw/pdfs /tmp/hw/dump.jsonl
 
 **Wichtiger Vorbehalt:** Das Handschriftmodell wurde auf genau diesem Datensatz (fhswf/german_handwriting, nur ein Trainingsteil) feinabgestimmt. Die 150 Zeilen sind sehr wahrscheinlich Teil seiner Trainingsdaten, die Zahl 4 % (und 0,3 % bei direktem Lesen der Zeilenbilder) ist deshalb zu gut. Laut Modellkarte liegt der Fehler auf zurückgehaltenen Zeilen derselben 15 Schreiber bei etwa 4 %; bei fremder Handschrift ist er höher. Ein unabhängiger Test mit echter, nicht im Training enthaltener deutscher Handschrift fehlt noch. Dafür sind echte Beispiele von Max oder aus einem weiteren freien Datensatz nötig.
 
-Aus diesem Grund greift die zweite Lesung nur bei hoher Eigensicherheit (mittlere Zeichenwahrscheinlichkeit mindestens 0,9). Auf den Formularen, die das Modell nicht kennt (Handschrift-Schriftarten, englisch, kurze Werte), liest TrOCR allein mit 47 bis 55 % Zeichenfehlern schlecht, die Druckschrift-OCR mit 3 %. Ohne die Schwelle wäre die Kombination bei 10,1 % Fehlern, mit Schwelle 0,9 bei 3,2 % (Druckschrift-OCR allein 3,0 %). Bei unbekannter Handschrift fällt Schwest damit auf die erste Lesung zurück statt zu halluzinieren.
+Aus diesem Grund greift die zweite Lesung nur bei hoher Eigensicherheit (mittlere Zeichenwahrscheinlichkeit mindestens 0,9). Auf den Formularen, die das Modell nicht kennt (Handschrift-Schriftarten, englisch, kurze Werte), liest TrOCR allein mit 47 bis 55 % Zeichenfehlern schlecht, die Druckschrift-OCR mit 3 %. Ohne die Schwelle wäre die Kombination bei 10,1 % Fehlern, mit Schwelle 0,9 bei 3,2 % (Druckschrift-OCR allein 3,0 %). Bei unbekannter Handschrift fällt Obelus damit auf die erste Lesung zurück statt zu halluzinieren.
 
 ## Wie markiert und gelesen wird
 

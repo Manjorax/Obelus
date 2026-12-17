@@ -41,14 +41,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const mock = {
   set_language: async () => {},
-  default_output_dir: async () => "C:\\Users\\Sie\\Schwest-Export",
+  default_output_dir: async () => "C:\\Users\\Sie\\Obelus-Export",
   pick_pdfs: async () => sample,
   pick_folder_pdfs: async () => sample,
   inspect_paths: async () => sample,
   pick_output_dir: async () => "C:\\Users\\Sie\\Dokumente\\Geschwärzt",
   open_path: async () => {},
   open_log: async () => {},
-  check_update: async () => ({ current: "0.1.0", latest: "0.2.0", newer: true, page: "https://github.com/Manjorax/Schwest/releases/latest", notes: [{ version: "0.2.0", body: "### Added\n- Beispiel für „Was ist neu“." }], installer: "https://github.com/Manjorax/Schwest/releases/download/v0.2.0/Schwest-Setup.exe", checksum: "https://github.com/Manjorax/Schwest/releases/download/v0.2.0/Schwest-Setup.exe.sha256" }),
+  check_update: async () => ({ current: "0.1.0", latest: "0.2.0", newer: true, page: "https://github.com/Manjorax/Obelus/releases/latest", notes: [{ version: "0.2.0", body: "### Added\n- Beispiel für „Was ist neu“." }], installer: "https://github.com/Manjorax/Obelus/releases/download/v0.2.0/Obelus-Setup.exe", checksum: "https://github.com/Manjorax/Obelus/releases/download/v0.2.0/Obelus-Setup.exe.sha256" }),
   install_update: async () => { throw new Error("Im Vorschaumodus gibt es kein Update."); },
   open_release_page: async () => {},
   model_status: async () => ({ present: false, needs_terms: !mockTerms, terms_url: "https://ai.google.dev/gemma/terms" }),
