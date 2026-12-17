@@ -1,61 +1,97 @@
-# Änderungsprotokoll
+# Changelog
 
-Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen [Semantic Versioning](https://semver.org/lang/de/). Neue Einträge kommen in den Abschnitt **Unreleased**; aus ihm entstehen die Release-Notes (siehe [CONTRIBUTING.md](CONTRIBUTING.md)).
+All notable changes to Obelus are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow [Semantic Versioning](https://semver.org/). New entries go in the **Unreleased** section; release notes are generated from it (see [CONTRIBUTING.md](CONTRIBUTING.md)). A German version of this file is [CHANGELOG.de.md](CHANGELOG.de.md).
 
 ## [Unreleased]
 
-### Fixed
-- Einzahl und Mehrzahl: Bei genau einem Treffer, einer Seite oder einer Datei stehen die Meldungen jetzt in der Einzahl (zum Beispiel „1 Fundstelle ohne Position“ statt „1 Fundstellen …“, „1 finding without position“ statt „1 findings …“), in Deutsch und Englisch.
-- „Schwärzen“ startete nicht, weil das Eingabefeld „Zusätzlich schwärzen“ und der Gemma-Dialog dieselbe Kennung hatten.
-- Unsicher gelesene oder unlesbare Handschrift (orange umrahmt) war nicht schwärzbar und fehlte in der Liste. Solche Stellen sind jetzt eigene Treffer „Handschrift“ in der Seitenliste, vorausgewählt und abwählbar, wie Unterschriften.
+### Changed
+- The changelog is now bilingual: `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German). Release notes contain both languages, English first. "What's new" in the app shows the notes in the interface language; older releases without a language split are shown unchanged.
 
-### Added
-- Zweisprachig: Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache, umschaltbar unter Einstellungen → Sprache (System, Deutsch, English), sofort wirksam und gespeichert. Fehlermeldungen und die Platzhalter in pseudonymisierten PDFs („Address 1“ statt „Adresse 1“) folgen der Sprache. README gibt es auf Englisch (README.md) und Deutsch (README.de.md). Die Erkennungsregeln bleiben auf deutsche Dokumente abgestimmt.
-- „Was ist neu“: Der Update-Hinweis zeigt die Release-Notes aller Versionen seit der installierten, bevor man aktualisiert. Fehlen sie oder ist die Abfrage nicht möglich, bleibt der Bereich weg.
-- Update-Funktion: „Jetzt aktualisieren“ lädt den neuen Installer aus dem Release, prüft die SHA-256-Summe, startet ihn und beendet Obelus. Bei Fehler bleibt der Link zur Download-Seite. Zu jedem Installer wird eine `.sha256`-Datei veröffentlicht (#23).
-- Dieses Änderungsprotokoll. Die Release-Notes eines Releases bestehen aus den neuen Einträgen dieses Abschnitts.
+## [0.1.9] - 2026-12-17
+
+### Fixed
+- Singular and plural: for exactly one finding, page or file, messages now use the singular (for example "1 Fundstelle ohne Position" instead of "1 Fundstellen …", "1 finding without position" instead of "1 findings …"), in German and English.
+
+## [0.1.8] - 2026-12-17
 
 ### Changed
-- Die App heißt jetzt **Obelus** (früher Schwest). Installer, Oberfläche, Dokumentation, Update-Prüfung und Download-Adressen verwenden den neuen Namen; der Installer heißt `Obelus-Setup.exe`. Beim ersten Start wird der Datenordner `%LOCALAPPDATA%\Schwest` (Sprachmodell, Zustimmung, Protokoll) nach `%LOCALAPPDATA%\Obelus` umbenannt, das Modell muss nicht neu geladen werden; Einstellungen bleiben erhalten. Der Installer entfernt eine vorhandene Installation unter dem alten Namen. Ältere Versionen weisen weiterhin auf neue Releases hin, laden den Installer aber nicht mehr selbst: Der Hinweis führt zur Download-Seite.
-- Reine Doku-Änderungen (Markdown, `docs/`, Lizenztexte, Issue-Vorlagen, Messskripte) lösen keinen Build und kein Release mehr aus. Ihre Einträge hier erscheinen im nächsten Release mit Produktänderung.
+- The app is now called **Obelus** (formerly Schwest). Installer, interface, documentation, update check and download addresses use the new name; the installer is called `Obelus-Setup.exe`. On first start, the data folder `%LOCALAPPDATA%\Schwest` (language model, consent, log) is renamed to `%LOCALAPPDATA%\Obelus`, so the model does not need to be downloaded again; settings are kept. The installer removes an existing installation under the old name. Older versions still point to new releases but no longer download the installer themselves: the notice leads to the download page.
+
+## [0.1.7] - 2026-12-17
+
+### Fixed
+- "Redact" did not start because the input field "Also redact" and the Gemma dialog shared the same identifier.
+
+### Added
+- Bilingual: the interface is available in German and English. The default is the system language; it can be switched under Settings → Language (System, Deutsch, English), takes effect immediately and is saved. Error messages and the placeholders in pseudonymized PDFs ("Address 1" instead of "Adresse 1") follow the language. The README is available in English (README.md) and German (README.de.md). The detection rules remain tuned to German documents.
+
+## [0.1.6] - 2026-12-17
+
+### Fixed
+- Handwriting read with low confidence or unreadable (framed in orange) could not be redacted and was missing from the list. Such spots are now separate "Handwriting" findings in the page list, preselected and deselectable, like signatures.
+
+### Added
+- "What's new": the update notice shows the release notes of all versions since the installed one before you update. If they are missing or cannot be retrieved, the section is left out.
+
+## [0.1.5] - 2026-12-17
+
+### Changed
+- Documentation-only changes (Markdown, `docs/`, license texts, issue templates, measurement scripts) no longer trigger a build or release. Their entries here appear in the next release with a product change.
+
+## [0.1.4] - 2026-12-17
+
+### Added
+- This changelog. The release notes of a release consist of the new entries in the Unreleased section.
+
+## [0.1.3] - 2026-12-17
+
+### Added
+- Update function: "Update now" downloads the new installer from the release, verifies the SHA-256 checksum, starts it and exits Obelus. On failure the link to the download page remains. A `.sha256` file is published with every installer (#23).
 
 ## [0.1.2] - 2026-12-17
 
 ### Changed
-- Eine neuere Version ersetzt die installierte direkt, ohne die Rückfrage „Vorher deinstallieren?“. Sprachmodell und Einstellungen bleiben erhalten (#22).
+- A newer version replaces the installed one directly, without the "Uninstall first?" prompt. Language model and settings are kept (#22).
 
 ## [0.1.1] - 2026-12-17
 
 ### Changed
-- Jeder Merge auf main erzeugt ein eigenes Release mit der nächsten Patch-Version, alte Releases bleiben unverändert stehen (#21).
+- Every merge to main creates its own release with the next patch version; old releases stay untouched (#21).
 
 ## [0.1.0] - 2026-12-17
 
-Erste Version der neu gebauten Rust-App (Tauri).
+First version of the rebuilt Rust app (Tauri).
 
 ### Added
-- Schwärzen von PDFs vollständig lokal: Texterkennung mit PaddleOCR (ONNX), Umlaute und Scans, Erkennung durch Regeln und ein lokales Sprachmodell (Gemma 3 4B, Download beim ersten Start nach Zustimmung zu den Gemma-Bedingungen) (#2, #3, #5).
-- Prüfansicht zum Nach- und Entschwärzen, eigene Bereiche, Suche; Pseudonymisierung mit Platzhaltern („Person 1“) statt schwarzer Flächen (#3).
-- Handschrift: unsichere und unlesbare Zeilen sowie Tinte ohne Text (Unterschriften, Stempel) werden markiert; zweite Lesung mit einem deutschen Handschriftmodell (TrOCR) auf unsicheren Zeilen (#9, #10).
-- Unterschriften sind in der Prüfansicht eigene Treffer, vorausgewählt und abwählbar; selbst gezogene Bereiche lassen sich wieder entfernen (#16).
-- Update-Prüfung mit Knopf und optional beim Start, ohne Installation und ohne Übertragung von Inhalten (#20).
-- Protokolldatei `%LOCALAPPDATA%\Obelus\Protokoll\obelus.log`, abgefangene Abstürze mit Fehlermeldung, Knopf „Protokoll öffnen“ (#19).
-- Messprogramm und Ergebnisse (`docs/TESTS.md`, `docs/HANDSCHRIFT.md`), Lizenzhinweise und Lizenztexte der Bibliotheken (#4, #5, #8, #9).
-- Windows-Installer über GitHub Actions, README, Community-Dateien und Abzeichen (#1, #2).
+- Fully local PDF redaction: text recognition with PaddleOCR (ONNX), umlauts and scans, detection by rules and a local language model (Gemma 3 4B, downloaded on first start after accepting the Gemma terms) (#2, #3, #5).
+- Review view for adding and removing redactions, custom areas, search; pseudonymization with placeholders ("Person 1") instead of black areas (#3).
+- Handwriting: uncertain and unreadable lines as well as ink without text (signatures, stamps) are marked; second reading with a German handwriting model (TrOCR) on uncertain lines (#9, #10).
+- Signatures are separate findings in the review view, preselected and deselectable; areas you draw yourself can be removed again (#16).
+- Update check with a button and optionally at start, without installation and without transmitting any content (#20).
+- Log file `%LOCALAPPDATA%\Obelus\Protokoll\obelus.log`, caught crashes with an error message, "Open log" button (#19).
+- Measurement program and results (`docs/TESTS.md`, `docs/HANDSCHRIFT.md`), license notices and license texts of the libraries (#4, #5, #8, #9).
+- Windows installer via GitHub Actions, README, community files and badges (#1, #2).
 
 ### Changed
-- Bundle-Kennung `de.obelus.desktop` statt `de.obelus.app` (#14).
-- Installer-Releases tragen den Tag `v<Version>`, das Handschrift-Modell liegt als eigenes Pre-release `hand-model-1` (#17).
-- GitHub-Actions auf Node 24 gehoben; Zeitgrenze des Tests `huge_text_stays_fast` auf 90 s (#11, #12).
-- README: ehrliche Grenzen bei Handschrift, Hinweis zur SmartScreen-Warnung (#9, #15).
+- Bundle identifier `de.schwest.desktop` instead of `de.schwest.app` (#14).
+- Installer releases carry the tag `v<version>`; the handwriting model is a separate pre-release `hand-model-1` (#17).
+- GitHub Actions moved to Node 24; time limit of the test `huge_text_stays_fast` set to 90 s (#11, #12).
+- README: honest limits for handwriting, note on the SmartScreen warning (#9, #15).
 
 ### Fixed
-- Telefonnummern wurden falsch erkannt; das Modell brach bei Gehaltsmitteilungen ab (#7).
-- Beträge, Tarifkürzel und Beschriftungen auf Gehaltsabrechnungen wurden fälschlich als persönliche Daten geschwärzt (#13).
-- Fotos (Fenster, Fassaden) wurden als Unterschrift erkannt; die Tintensuche läuft nur noch auf dokumentartigen Seiten (#18).
-- Download-Link in der README und fehlerhafte Startseiten-Demo (#6, #12).
+- Phone numbers were detected incorrectly; the model aborted on payslips (#7).
+- Amounts, tariff abbreviations and labels on payslips were wrongly redacted as personal data (#13).
+- Photos (windows, facades) were detected as signatures; the ink search now only runs on document-like pages (#18).
+- Download link in the README and a broken start page demo (#6, #12).
 
-[Unreleased]: https://github.com/Manjorax/Obelus/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Manjorax/Obelus/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/Manjorax/Obelus/compare/v0.1.8...v0.1.9
+[0.1.8]: https://github.com/Manjorax/Obelus/compare/v0.1.7...v0.1.8
+[0.1.7]: https://github.com/Manjorax/Obelus/compare/v0.1.6...v0.1.7
+[0.1.6]: https://github.com/Manjorax/Obelus/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/Manjorax/Obelus/compare/v0.1.4...v0.1.5
+[0.1.4]: https://github.com/Manjorax/Obelus/compare/v0.1.3...v0.1.4
+[0.1.3]: https://github.com/Manjorax/Obelus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Manjorax/Obelus/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Manjorax/Obelus/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Manjorax/Obelus/releases/tag/v0.1.0

@@ -46,7 +46,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: PDFium und OCR-Modelle für Tests laden
         run: python3 scripts/fetch_assets.py --platform linux
-      - name: Changelog und Versionsskripte prüfen
+      - name: Check both changelogs (CHANGELOG.md and CHANGELOG.de.md) and version scripts
         run: |
           python3 scripts/release_notes.py --check
           python3 scripts/release_notes.py --selftest
@@ -110,13 +110,13 @@ jobs:
           [System.IO.File]::WriteAllText($sumFile, "$hash  Obelus-Setup.exe`n")
           $tag = "v$env:OBELUS_VERSION"
           # Jede Version bekommt ein eigenes Release; vorhandene bleiben unverändert.
-          # Release-Notes aus CHANGELOG.md: neue Einträge aus [Unreleased] seit dem letzten Release.
+          # Release notes from CHANGELOG.md and CHANGELOG.de.md: new entries from [Unreleased] since the last release (English first, then German).
           $env:PYTHONUTF8 = "1"
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $changes = (python scripts/release_notes.py $env:OBELUS_VERSION) -join "`n"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $notesFile = Join-Path $env:RUNNER_TEMP 'notes.md'
-          [System.IO.File]::WriteAllText($notesFile, "$changes`n`nWindows-Installer (x64). Alles Nötige ist enthalten, das Sprachmodell wird beim ersten Start einmalig geladen.`n")
+          [System.IO.File]::WriteAllText($notesFile, "$changes`n")
           gh release create $tag $file $sumFile --target $env:GITHUB_SHA --latest --title "Obelus $env:OBELUS_VERSION" --notes-file $notesFile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Das Handschrift-Modell ist ein reiner Daten-Anhang und nie das neueste Release.
