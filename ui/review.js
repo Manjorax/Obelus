@@ -3,8 +3,8 @@ import { call } from "./bridge.js";
 
 const $ = (id) => document.getElementById(id);
 const KIND = { person: "Person", adresse: "Adresse", datum: "Datum", telefon: "Telefon", email: "E-Mail", bank: "Konto",
-  nummer: "Nummer", gesundheit: "Gesundheit", begriff: "Begriff", sonstiges: "Angabe", manuell: "Eigene Stelle", unterschrift: "Unterschrift" };
-const markName = (m) => m.text || (m.kind === "unterschrift" ? "Unterschrift oder Stempel" : "Eigener Bereich");
+  nummer: "Nummer", gesundheit: "Gesundheit", begriff: "Begriff", sonstiges: "Angabe", manuell: "Eigene Stelle", unterschrift: "Unterschrift", handschrift: "Handschrift" };
+const markName = (m) => m.text || (m.kind === "unterschrift" ? "Unterschrift oder Stempel" : m.kind === "handschrift" ? "Handschrift (unsicher gelesen)" : "Eigener Bereich");
 
 // Stellen, die die Erkennung nicht sicher lesen konnte (Handschrift, Unterschrift, Stempel).
 const ATT = { unlesbar: "Schrift nicht lesbar (Handschrift?)", unsicher: "Unsicher gelesen (Handschrift?)", tinte: "Tinte ohne Text (Unterschrift?)" };
@@ -116,8 +116,8 @@ function toggle(id, on) {
 function renderList() {
   const sorted = [...state.marks].sort((a, b) => a.page - b.page || a.top - b.top || a.left - b.left);
   const verb = state.pseudonymize ? "ersetzt" : "geschwärzt";
-  const attention = (state.data.attention || []).length;
-  const unclear = [attention && `${attention} Stellen mit unsicherer Erkennung (gelb gestrichelt, Handschrift oder Unterschrift möglich): bitte prüfen und bei Bedarf anklicken`,
+  const hand = sorted.filter((m) => m.kind === "handschrift").length;
+  const unclear = [hand && `${hand} davon unsicher gelesene Handschrift (vorausgewählt): bitte prüfen und bei Bedarf abwählen`,
     state.data.unmatched && `${state.data.unmatched} Modellfunde ohne Position`,
     state.data.blank_pages && `${state.data.blank_pages} Seiten ohne erkannten Text`].filter(Boolean);
   $("review-summary").textContent = `${activeCount()} von ${sorted.length} Stellen werden ${verb}.${unclear.length ? " " + unclear.join(", ") + "." : ""}`;

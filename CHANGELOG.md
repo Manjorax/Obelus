@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen an Schwest stehen hier. Das Format folgt [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+- Unsicher gelesene oder unlesbare Handschrift (orange umrahmt) war nicht schwärzbar und fehlte in der Liste. Solche Stellen sind jetzt eigene Treffer „Handschrift“ in der Seitenliste, vorausgewählt und abwählbar, wie Unterschriften.
+
 ### Added
 - „Was ist neu“: Der Update-Hinweis zeigt die Release-Notes aller Versionen seit der installierten, bevor man aktualisiert. Fehlen sie oder ist die Abfrage nicht möglich, bleibt der Bereich weg.
 - Update-Funktion: „Jetzt aktualisieren“ lädt den neuen Installer aus dem Release, prüft die SHA-256-Summe, startet ihn und beendet Schwest. Bei Fehler bleibt der Link zur Download-Seite. Zu jedem Installer wird eine `.sha256`-Datei veröffentlicht (#23).
