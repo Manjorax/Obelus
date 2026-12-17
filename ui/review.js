@@ -3,7 +3,8 @@ import { call } from "./bridge.js";
 
 const $ = (id) => document.getElementById(id);
 const KIND = { person: "Person", adresse: "Adresse", datum: "Datum", telefon: "Telefon", email: "E-Mail", bank: "Konto",
-  nummer: "Nummer", gesundheit: "Gesundheit", begriff: "Begriff", sonstiges: "Angabe", manuell: "Eigene Stelle" };
+  nummer: "Nummer", gesundheit: "Gesundheit", begriff: "Begriff", sonstiges: "Angabe", manuell: "Eigene Stelle", unterschrift: "Unterschrift" };
+const markName = (m) => m.text || (m.kind === "unterschrift" ? "Unterschrift oder Stempel" : "Eigener Bereich");
 
 // Stellen, die die Erkennung nicht sicher lesen konnte (Handschrift, Unterschrift, Stempel).
 const ATT = { unlesbar: "Schrift nicht lesbar (Handschrift?)", unsicher: "Unsicher gelesen (Handschrift?)", tinte: "Tinte ohne Text (Unterschrift?)" };
@@ -84,12 +85,24 @@ function drawOverlay() {
     const b = box(m, `mk${m.on ? "" : " off"}`);
     b.dataset.id = m.id;
     b.setAttribute("aria-pressed", String(m.on));
-    b.setAttribute("aria-label", `${m.text || "Eigener Bereich"}, ${KIND[m.kind]}, ${m.on ? "wird ersetzt" : "bleibt sichtbar"}`);
+    b.setAttribute("aria-label", `${markName(m)}, ${KIND[m.kind]}, ${m.on ? "wird ersetzt" : "bleibt sichtbar"}`);
     b.append(el("span", { className: "tag", textContent: `${KIND[m.kind]}${m.on ? "" : " · bleibt sichtbar"}` }));
     b.addEventListener("click", () => toggle(m.id));
+    if (m.manual) {
+      // Eigene Bereiche lassen sich auch ganz entfernen.
+      const del = el("span", { className: "del", textContent: "×", title: "Bereich entfernen", role: "button" });
+      del.addEventListener("click", (e) => { e.stopPropagation(); removeMark(m.id); });
+      b.append(del);
+    }
     nodes.push(b);
   }
   $("overlay").replaceChildren(...nodes);
+}
+
+function removeMark(id) {
+  state.marks = state.marks.filter((x) => x.id !== id);
+  drawOverlay();
+  renderList();
 }
 
 function toggle(id, on) {
@@ -114,8 +127,13 @@ function renderList() {
     const box = el("input", { type: "checkbox", id, checked: m.on });
     box.addEventListener("change", () => toggle(m.id, box.checked));
     const li = el("li", { className: m.on ? "" : "off" }, box,
-      el("label", { htmlFor: id, textContent: m.text || "Eigener Bereich" }),
+      el("label", { htmlFor: id, textContent: markName(m) }),
       el("span", { className: "meta", textContent: `${KIND[m.kind]} · Seite ${m.page + 1}` }));
+    if (m.manual) {
+      const del = el("button", { type: "button", className: "remove", textContent: "Entfernen", title: "Diesen Bereich löschen" });
+      del.addEventListener("click", (e) => { e.stopPropagation(); removeMark(m.id); });
+      li.append(del);
+    }
     li.addEventListener("click", (e) => { if (e.target === li && state.page !== m.page) showPage(m.page); });
     return li;
   });

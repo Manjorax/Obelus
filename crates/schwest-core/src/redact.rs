@@ -137,10 +137,21 @@ pub fn analyze(
         let scan = ocr.scan(&image, scale, &native)?;
         let scanned = scan.lines;
         for f in &scan.flags {
+            if f.kind == FlagKind::Ink {
+                // Unterschriften und Stempel: werden standardmäßig geschwärzt, in der Prüfansicht abwählbar.
+                let exists = analysis.marks.iter().any(|m| m.page == index as u32 && m.rect().intersects(&f.rect));
+                if !exists {
+                    analysis.marks.push(Mark {
+                        id: next_id, page: index as u32, left: f.rect.left, top: f.rect.top, right: f.rect.right, bottom: f.rect.bottom,
+                        text: String::new(), kind: Kind::Unterschrift, key: format!("unterschrift-{next_id}"), manual: false,
+                    });
+                    next_id += 1;
+                }
+                continue;
+            }
             let kind = match f.kind {
                 FlagKind::Unreadable => "unlesbar",
-                FlagKind::Uncertain => "unsicher",
-                FlagKind::Ink => "tinte",
+                _ => "unsicher",
             };
             analysis.attention.push(Attention { page: index as u32, left: f.rect.left, top: f.rect.top, right: f.rect.right, bottom: f.rect.bottom, kind });
         }

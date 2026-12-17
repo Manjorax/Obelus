@@ -18,6 +18,8 @@ pub enum Kind {
     Begriff,
     Sonstiges,
     Manuell,
+    /// Unterschrift, Paraphe oder Stempel (Tinte ohne erkannte Schrift).
+    Unterschrift,
 }
 
 impl Kind {
@@ -32,6 +34,7 @@ impl Kind {
             Kind::Bank => "Konto",
             Kind::Nummer => "Nummer",
             Kind::Gesundheit => "Gesundheit",
+            Kind::Unterschrift => "Unterschrift",
             Kind::Begriff | Kind::Sonstiges | Kind::Manuell => "Angabe",
         }
     }
