@@ -1,0 +1,50 @@
+# Änderungsprotokoll
+
+Alle nennenswerten Änderungen an Schwest stehen hier. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen [Semantic Versioning](https://semver.org/lang/de/). Neue Einträge kommen in den Abschnitt **Unreleased**; aus ihm entstehen die Release-Notes (siehe [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## [Unreleased]
+
+### Added
+- Update-Funktion: „Jetzt aktualisieren“ lädt den neuen Installer aus dem Release, prüft die SHA-256-Summe, startet ihn und beendet Schwest. Bei Fehler bleibt der Link zur Download-Seite. Zu jedem Installer wird eine `.sha256`-Datei veröffentlicht (#23).
+- Dieses Änderungsprotokoll. Die Release-Notes eines Releases bestehen aus den neuen Einträgen dieses Abschnitts.
+
+## [0.1.2] - 2026-12-17
+
+### Changed
+- Eine neuere Version ersetzt die installierte direkt, ohne die Rückfrage „Vorher deinstallieren?“. Sprachmodell und Einstellungen bleiben erhalten (#22).
+
+## [0.1.1] - 2026-12-17
+
+### Changed
+- Jeder Merge auf main erzeugt ein eigenes Release mit der nächsten Patch-Version, alte Releases bleiben unverändert stehen (#21).
+
+## [0.1.0] - 2026-12-17
+
+Erste Version der neu gebauten Rust-App (Tauri).
+
+### Added
+- Schwärzen von PDFs vollständig lokal: Texterkennung mit PaddleOCR (ONNX), Umlaute und Scans, Erkennung durch Regeln und ein lokales Sprachmodell (Gemma 3 4B, Download beim ersten Start nach Zustimmung zu den Gemma-Bedingungen) (#2, #3, #5).
+- Prüfansicht zum Nach- und Entschwärzen, eigene Bereiche, Suche; Pseudonymisierung mit Platzhaltern („Person 1“) statt schwarzer Flächen (#3).
+- Handschrift: unsichere und unlesbare Zeilen sowie Tinte ohne Text (Unterschriften, Stempel) werden markiert; zweite Lesung mit einem deutschen Handschriftmodell (TrOCR) auf unsicheren Zeilen (#9, #10).
+- Unterschriften sind in der Prüfansicht eigene Treffer, vorausgewählt und abwählbar; selbst gezogene Bereiche lassen sich wieder entfernen (#16).
+- Update-Prüfung mit Knopf und optional beim Start, ohne Installation und ohne Übertragung von Inhalten (#20).
+- Protokolldatei `%LOCALAPPDATA%\Schwest\Protokoll\schwest.log`, abgefangene Abstürze mit Fehlermeldung, Knopf „Protokoll öffnen“ (#19).
+- Messprogramm und Ergebnisse (`docs/TESTS.md`, `docs/HANDSCHRIFT.md`), Lizenzhinweise und Lizenztexte der Bibliotheken (#4, #5, #8, #9).
+- Windows-Installer über GitHub Actions, README, Community-Dateien und Abzeichen (#1, #2).
+
+### Changed
+- Bundle-Kennung `de.schwest.desktop` statt `de.schwest.app` (#14).
+- Installer-Releases tragen den Tag `v<Version>`, das Handschrift-Modell liegt als eigenes Pre-release `hand-model-1` (#17).
+- GitHub-Actions auf Node 24 gehoben; Zeitgrenze des Tests `huge_text_stays_fast` auf 90 s (#11, #12).
+- README: ehrliche Grenzen bei Handschrift, Hinweis zur SmartScreen-Warnung (#9, #15).
+
+### Fixed
+- Telefonnummern wurden falsch erkannt; das Modell brach bei Gehaltsmitteilungen ab (#7).
+- Beträge, Tarifkürzel und Beschriftungen auf Gehaltsabrechnungen wurden fälschlich als persönliche Daten geschwärzt (#13).
+- Fotos (Fenster, Fassaden) wurden als Unterschrift erkannt; die Tintensuche läuft nur noch auf dokumentartigen Seiten (#18).
+- Download-Link in der README und fehlerhafte Startseiten-Demo (#6, #12).
+
+[Unreleased]: https://github.com/Manjorax/Schwest/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Manjorax/Schwest/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/Manjorax/Schwest/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/Manjorax/Schwest/releases/tag/v0.1.0
