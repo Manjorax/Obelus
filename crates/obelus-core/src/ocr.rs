@@ -317,6 +317,30 @@ fn words_from_chars(chars: &[(String, usize)], steps: usize) -> Vec<(String, f32
     words
 }
 
+/// Reading order: top to bottom, within a line left to right. Lines are formed greedily from boxes sorted by their
+/// top edge; a box joins the current line if its vertical centre lies within half its height of the line's first box.
+/// (A comparator with a tolerance is not a total order and makes `sort_by` panic on some pages.)
+fn reading_order(mut boxes: Vec<PxBox>) -> Vec<PxBox> {
+    boxes.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.left.total_cmp(&b.left)));
+    let mut lines: Vec<Vec<PxBox>> = Vec::new();
+    for b in boxes {
+        let centre = (b.top + b.bottom) / 2.0;
+        let fits = |line: &Vec<PxBox>| {
+            let first = line[0];
+            let tol = (first.bottom - first.top).min(b.bottom - b.top) / 2.0;
+            (centre - (first.top + first.bottom) / 2.0).abs() < tol
+        };
+        match lines.last_mut().filter(|l| fits(l)) {
+            Some(line) => line.push(b),
+            None => lines.push(vec![b]),
+        }
+    }
+    lines.into_iter().flat_map(|mut line| {
+        line.sort_by(|a, b| a.left.total_cmp(&b.left));
+        line
+    }).collect()
+}
+
 impl Ocr {
     /// Lädt `det.onnx` und `rec.onnx` aus `models`. `ort_lib` ist der Pfad zur ONNX-Runtime-Bibliothek
     /// (`onnxruntime.dll` bzw. `libonnxruntime.so`), die mit der App ausgeliefert wird.
@@ -453,10 +477,7 @@ impl Ocr {
         let mut engines = engines.lock().map_err(|_| Error::msg(tr("OCR ist nicht verfügbar.", "OCR is not available.")))?;
         let mut boxes = Self::detect(&mut engines, image)?;
         // Lesereihenfolge: von oben nach unten, bei gleicher Zeile von links nach rechts.
-        boxes.sort_by(|a, b| {
-            let tol = (a.bottom - a.top).min(b.bottom - b.top) / 2.0;
-            if (a.top - b.top).abs() < tol { a.left.total_cmp(&b.left) } else { a.top.total_cmp(&b.top) }
-        });
+        boxes = reading_order(boxes);
         let native_keys: Vec<(String, Rect)> = native
             .iter()
             .filter(|row| !row.is_empty())
@@ -559,6 +580,19 @@ impl Ocr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_order_is_total_and_left_to_right_within_lines() {
+        let b = |l: f32, t: f32| PxBox::plain(l, t, l + 30.0, t + 10.0);
+        // Slightly staggered boxes of one line, then the next line; many boxes that chain by tolerance.
+        let mut boxes = vec![b(100.0, 2.0), b(0.0, 0.0), b(50.0, 4.0), b(0.0, 30.0), b(60.0, 31.0)];
+        let ordered = reading_order(boxes.clone());
+        let lefts: Vec<f32> = ordered.iter().map(|x| x.left).collect();
+        assert_eq!(lefts, vec![0.0, 50.0, 100.0, 0.0, 60.0]);
+        // Boxes whose tops drift by 3 px each, as on a tilted page, must not panic the sort.
+        boxes = (0..300).map(|i| b((i * 7 % 500) as f32, (i * 3) as f32)).collect();
+        assert_eq!(reading_order(boxes).len(), 300);
+    }
 
     #[test]
     fn similar_readings_tolerate_checkbox_noise() {
