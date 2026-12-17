@@ -101,3 +101,7 @@ Schwest schreibt ein Protokoll mit Programmschritten und Fehlern, aber ohne Date
 ## Updates
 
 Schwest kann nach einer neueren Version suchen (Einstellungen → „Auf Update prüfen“) und tut das auf Wunsch beim Start. Dafür fragt es die öffentliche Release-Angabe bei GitHub ab. Es werden keine Dateien oder Inhalte übertragen, nur die Anfrage selbst mit der IP-Adresse. Installiert wird nichts automatisch: Bei einer neuen Version erscheint ein Hinweis mit Link zur Download-Seite. Die Suche beim Start lässt sich in den Einstellungen abschalten.
+
+## Versionen
+
+Das Repository führt nur Haupt- und Nebenversion (`src-tauri/tauri.conf.json`, derzeit 0.1). Jeder Merge auf main baut beim Windows-Build automatisch die nächste Patch-Version (v0.1.1, v0.1.2 …) und legt dafür ein eigenes Release mit Installer an. Frühere Releases bleiben unverändert stehen. Wer eine neue Haupt- oder Nebenversion beginnen will, erhöht die Zahl in `tauri.conf.json`.
