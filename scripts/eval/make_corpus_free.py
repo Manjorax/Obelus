@@ -194,14 +194,49 @@ def sentences_en(rng, p, q, org):
     ]
 
 
-def build_document(rng, lang, region):
+
+def sentences_alt_de(rng, p, q, org):
+    """Second template set with different wording (written after the rules were frozen)."""
+    return [
+        ["Wir haben den Fall von ", P("person", p.name), " noch einmal geprüft, bitte melden Sie sich per Handy: ", P("phone", p.phone), "."],
+        ["Nach dem Umzug wohnt ", P("person", q.name), " jetzt in der ", P("address", p.address), "."],
+        ["Mein Kfz, ", P("plate", p.plate), ", steht seit Montag in der Werkstatt von ", org, "."],
+        ["Die Überweisung ging an ", P("bank", q.iban), " (Konto von ", P("person", q.name), ")."],
+        ["Schreiben Sie uns gern eine Nachricht: ", P("email", q.email), " oder rufen Sie ", P("phone", q.phone), " an."],
+        ["Die Anmeldung läuft auf den Namen ", P("person", p.name), ", Jahrgang ", P("date", p.dob), "."],
+        ["Unter ", ("pii_id", q), " finden Sie den Vorgang."],
+        ["Die Summe von ", D(f"{rng.randint(100, 900)},{digits(rng, 2)} Euro"), " wurde am ", D("Donnerstag"), " verbucht."],
+        ["Der Zug ", D("ICE 1234"), " fährt um ", D("08:15 Uhr"), " ab Gleis ", D("7"), "."],
+        ["Bestellnummer ", D(f"B-{digits(rng, 8)}"), " wurde versandt, die Sendung wiegt ", D("2,4 kg"), "."],
+    ]
+
+
+def sentences_alt_en(rng, p, q, org):
+    return [
+        ["We looked at the file for ", P("person", p.name), " again; if anything comes up, text my mobile ", P("phone", p.phone), "."],
+        ["Since the move, ", P("person", q.name), " has been living at ", P("address", p.address), "."],
+        ["My car, plate ", P("plate", p.plate), ", has been at the garage of ", org, " since Monday."],
+        ["The transfer went to ", P("bank", q.iban or q.phone), " (account of ", P("person", q.name), ")."] if q.iban else ["Drop us a line at ", P("email", q.email), "."],
+        ["Write to us at ", P("email", q.email), " or ring ", P("phone", q.phone), "."],
+        ["The booking is under the name ", P("person", p.name), ", date of birth ", P("date", p.dob), "."],
+        ["Your ", ("pii_id", q), " identifies the case."],
+        ["The total of ", D(f"${rng.randint(100, 900)}.{digits(rng, 2)}"), " was booked on ", D("Thursday"), "."],
+        ["Train ", D("EC 1234"), " leaves at ", D("08:15"), " from platform ", D("7"), "."],
+        ["Order ", D(f"B-{digits(rng, 8)}"), " has shipped; the parcel weighs ", D("2.4 kg"), "."],
+    ]
+
+
+def build_document(rng, lang, region, templates="main"):
     p, q = Person(rng, lang, region), Person(rng, lang, region)
     while q.name == p.name:
         q = Person(rng, lang, region)
     org = rng.choice(ORGS_DE if lang == "de" else ORGS_EN)
-    pool = (sentences_de if lang == "de" else sentences_en)(rng, p, q, org)
+    fn = {("main", "de"): sentences_de, ("main", "en"): sentences_en, ("alt", "de"): sentences_alt_de, ("alt", "en"): sentences_alt_en}[(templates, lang)]
+    pool = fn(rng, p, q, org)
     pool = [s for s in pool if s]
-    body = rng.sample(pool, rng.randint(10, len(pool)))
+    body = rng.sample(pool, rng.randint(min(10, len(pool)), len(pool)))
+    if templates == "alt":
+        body = body + rng.sample(pool, rng.randint(3, len(pool)))
     paragraphs = []
     if lang == "de":
         paragraphs.append(["Sehr geehrte Damen und Herren,"] if rng.random() < 0.5 else [f"Guten Tag {p.formal_title} ", P("person", p.last), ","])
@@ -394,9 +429,9 @@ def write_text_pdf(path, pages, font_path, name):
     c.save()
 
 
-def make_one(out, stem, rng, lang, fonts, serial):
+def make_one(out, stem, rng, lang, fonts, serial, templates="main"):
     region = "de" if lang == "de" else rng.choice(["uk", "us"])
-    paragraphs = build_document(rng, lang, region)
+    paragraphs = build_document(rng, lang, region, templates)
     font_path = rng.choice(fonts)
     size_pt = rng.choice([8, 9, 10, 10, 11, 11, 12, 12, 14])
     pages = layout(paragraphs, font_path, size_pt, rng)
@@ -442,6 +477,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--count", type=int, default=20, help="documents per language")
+    ap.add_argument("--templates", choices=["main", "alt"], default="main", help="alt: second set of sentences with different wording")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -451,7 +487,7 @@ def main():
     for lang in ("de", "en"):
         for i in range(args.count):
             serial += 1
-            make_one(out, f"{lang}{args.seed:02d}_{i:03d}", rng, lang, fonts, serial)
+            make_one(out, f"{lang}{args.seed:02d}{args.templates[0]}_{i:03d}", rng, lang, fonts, serial, args.templates)
     print(f"{args.count * 2} documents x 3 variants in {out}")
 
 
