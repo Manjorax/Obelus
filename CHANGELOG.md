@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen an Schwest stehen hier. Das Format folgt [Keep a 
 
 ## [Unreleased]
 
+### Changed
+- Reine Doku-Änderungen (Markdown, `docs/`, Lizenztexte, Issue-Vorlagen, Messskripte) lösen keinen Build und kein Release mehr aus. Ihre Einträge hier erscheinen im nächsten Release mit Produktänderung.
+
 ### Added
 - Update-Funktion: „Jetzt aktualisieren“ lädt den neuen Installer aus dem Release, prüft die SHA-256-Summe, startet ihn und beendet Schwest. Bei Fehler bleibt der Link zur Download-Seite. Zu jedem Installer wird eine `.sha256`-Datei veröffentlicht (#23).
 - Dieses Änderungsprotokoll. Die Release-Notes eines Releases bestehen aus den neuen Einträgen dieses Abschnitts.

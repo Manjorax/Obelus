@@ -28,7 +28,7 @@ Den Windows-Installer baut der Workflow **Windows-Installer**. Lokal unter Windo
 3. Führe vor dem Einreichen `cargo test -p schwest-core` aus.
 4. Beschreibe im Pull Request, was sich ändert und warum. Ergänze bei Änderungen an der Oberfläche einen Screenshot.
 5. Aktualisiere die Dokumentation, wenn sich Verhalten ändert.
-6. Trage deine Änderung in [CHANGELOG.md](CHANGELOG.md) unter **Unreleased** ein (Abschnitt Added, Changed, Fixed oder Removed, ein Satz, am Ende die PR-Nummer). Daraus entstehen die Release-Notes: Jeder Merge auf main erzeugt ein Release, und dessen Notes sind die Einträge aus Unreleased, die noch in keinem früheren Release standen. Wer eine neue Haupt- oder Nebenversion beginnt, verschiebt die Einträge in einen Abschnitt `## [X.Y.0] - Datum` und erhöht die Version in `src-tauri/tauri.conf.json`.
+6. Trage deine Änderung in [CHANGELOG.md](CHANGELOG.md) unter **Unreleased** ein (Abschnitt Added, Changed, Fixed oder Removed, ein Satz, am Ende die PR-Nummer). Daraus entstehen die Release-Notes: Jeder Merge auf main erzeugt ein Release, und dessen Notes sind die Einträge aus Unreleased, die noch in keinem früheren Release standen. Ein PR, der nur Dokumentation ändert (Markdown, `docs/`, Lizenztexte, Issue-Vorlagen, `scripts/eval/`), löst weder Build noch Release aus; sein Eintrag erscheint im nächsten Release mit Produktänderung. Wer eine neue Haupt- oder Nebenversion beginnt, verschiebt die Einträge in einen Abschnitt `## [X.Y.0] - Datum` und erhöht die Version in `src-tauri/tauri.conf.json`.
 
 ## Lizenz deiner Beiträge
 
