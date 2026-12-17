@@ -46,7 +46,7 @@ fn patterns() -> &'static [Regex] {
             // Postleitzahl und Ort am Zeilenanfang oder nach einem Komma, etwa "10115 Berlin".
             re(concat!(
                 r"(?-i:(?:(?<=\n)|(?<=^)|(?<=, )|(?<=,)|(?<=: ))[ \t]*(?:D-)?(?!00)\d{5}[ \t]+(?!(?:Euro|EUR|Stück|Stk|Mitarbeiter|Personen|Teilnehmer|Tage|Jahre|Seiten|Meter|Kilometer|Gramm|Prozent|Einwohner|Zeichen|Wörter|Mal|Cent)\b)",
-                r"[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+(?:[ \t]+(?:am|an der|im|ob der|in)[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+|[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+)?)"
+                r"[A-ZÄÖÜÀ-ÖØ-Þ][a-zà-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.-]+(?:[ \t]+(?:am|an der|im|ob der|in)[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+|[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][a-zà-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.-]+)?)"
             )),
         ]
     })
@@ -327,7 +327,13 @@ pub fn find_hits(
                     3 => line.len() <= 80 && !line.contains(|c: char| c.is_ascii_digit()),
                     _ => false,
                 };
-                spans.extend(p.captures_iter(&pair(join)).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Person)));
+                spans.extend(
+                    p.captures_iter(&pair(join))
+                        .flatten()
+                        .filter_map(|c| c.name("value"))
+                        .filter(|m| !crate::llm::looks_like_organisation(m.as_str()))
+                        .map(|m| (offset + m.start(), offset + m.end(), Kind::Person)),
+                );
             }
         }
         offset += line.len() + 1;
@@ -677,6 +683,18 @@ Steuer-ID 51032798549\n";
         }
         for harmless in ["3863,97", "34600,66", "1927,80", "3358,12", "20020", "10080", "01.02.24", "08.25", "00210", "44482543", "1002-02-000629", "0000000000"] {
             assert!(!hits.iter().any(|h| h.contains(harmless)), "{harmless} zu Unrecht in {hits:?}");
+        }
+    }
+
+    #[test]
+    fn payroll_tariff_codes_and_offices_are_no_personal_data() {
+        let text = "Zilly Zahnfee\nNLBV Referat 13\nLeitstelle IuK\nAuestr. 14\n30449 Hannover\n20020 TV-L AN 10080\nTarif 20020 TV-L AN\n";
+        let hits = rule_hits(text);
+        for expected in ["Auestr. 14", "30449 Hannover"] {
+            assert!(hits.iter().any(|h| h == expected), "{expected} fehlt in {hits:?}");
+        }
+        for wrong in ["Leitstelle", "20020", "TV-L"] {
+            assert!(!hits.iter().any(|h| h.contains(wrong)), "{wrong} zu Unrecht in {hits:?}");
         }
     }
 
