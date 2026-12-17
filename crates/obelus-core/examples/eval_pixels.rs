@@ -2,11 +2,11 @@
 //!
 //! cargo run --release -p obelus-core --example eval_pixels -- CORPUS_DIR --ocr MODELS --ort LIBONNXRUNTIME [--pdfium DIR] [--only TEXT]
 //!
-//! Every PDF is redacted with the fixed rules (no language model), the output is rendered, and the ground-truth
+//! Every PDF is redacted with the fixed rules (and a language model if --model-url and --model are given), the output is rendered, and the ground-truth
 //! masks decide what counts. A secret is complete if every one of its ink pixels is black in the output, partial
 //! if some but not all are, and missed if none is. A decoy counts as hit if more than half of its ink is black.
 //! Ordinary text that is blacked out is counted as collateral.
-use obelus_core::llm::{Detector, Finding};
+use obelus_core::llm::{Detector, Finding, OpenAiEndpoint};
 use obelus_core::marks::Pseudonyms;
 use obelus_core::ocr::Ocr;
 use obelus_core::redact::{redact, Options, Stage};
@@ -100,6 +100,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let corpus = PathBuf::from(args.next().expect("corpus folder missing"));
     let (mut pdfium_dir, mut ocr_dir, mut ort, mut only) = (None, None, None, String::new());
+    let (mut url, mut model) = (None::<String>, None::<String>);
     while let Some(a) = args.next() {
         let v = args.next().expect("value missing");
         match a.as_str() {
@@ -107,11 +108,17 @@ fn main() {
             "--ocr" => ocr_dir = Some(PathBuf::from(v)),
             "--ort" => ort = Some(PathBuf::from(v)),
             "--only" => only = v,
+            "--model-url" => url = Some(v),
+            "--model" => model = Some(v),
             other => panic!("unknown option {other}"),
         }
     }
     let pdfium = pages::load_pdfium(pdfium_dir.as_deref().or(std::env::var_os("OBELUS_PDFIUM_DIR").map(PathBuf::from).as_deref())).expect("PDFium");
     let ocr = Ocr::load(&ocr_dir.expect("--ocr missing"), &ort.expect("--ort missing")).expect("OCR models");
+    let detector: Box<dyn Detector> = match (url, model) {
+        (Some(u), Some(m)) => Box::new(OpenAiEndpoint::new(&u, &m, "", true).expect("endpoint")),
+        _ => Box::new(Nothing),
+    };
     let mut files: Vec<PathBuf> = std::fs::read_dir(&corpus).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "pdf") && p.to_string_lossy().contains(&only)).collect();
     files.sort();
     let mut groups: BTreeMap<String, Tally> = BTreeMap::new();
@@ -128,7 +135,7 @@ fn main() {
         let tmp = tempfile::tempdir().unwrap();
         let keep = std::env::var_os("OBELUS_EVAL_KEEP").map(PathBuf::from);
         let mut none = |_: Stage, _: usize, _: usize| {};
-        let (_, outcome) = redact(&pdfium, &ocr, &Nothing, file, tmp.path(), &Options::default(), &mut Pseudonyms::default(), &cancel, &mut none).unwrap();
+        let (_, outcome) = redact(&pdfium, &ocr, detector.as_ref(), file, tmp.path(), &Options::default(), &mut Pseudonyms::default(), &cancel, &mut none).unwrap();
         if let Some(dir) = &keep {
             let _ = std::fs::copy(&outcome.output, dir.join(format!("{stem}_out.pdf")));
         }
@@ -262,7 +269,7 @@ fn main() {
         }
         eprintln!("{stem}: done");
     }
-    println!("\n== Secrets (pixel measurement, fixed rules only) ==");
+    println!("\n== Secrets (pixel measurement, rules plus optional model) ==");
     for (k, t) in &groups {
         println!("{k:<28} {}", t.show());
     }

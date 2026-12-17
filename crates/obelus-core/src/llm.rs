@@ -22,7 +22,7 @@ Verwende ein leeres Array, wenn keine dieser Angaben vorkommt.";
 
 const UNITS: &[&str] = &[
     "monat", "monate", "monaten", "tag", "tage", "tagen", "woche", "wochen", "jahr", "jahre", "jahren", "stück", "stk", "werktag", "werktage",
-    "werktagen", "mmhg", "min", "c", "kg", "g", "mg", "ml", "cm", "mm", "m", "uhr", "eur", "euro", "prozent", "puls", "bic", "swift", "blutdruck", "temperatur", "gewicht",
+    "werktagen", "day", "days", "week", "weeks", "month", "months", "year", "years", "hour", "hours", "minutes", "pm", "am", "usd", "gbp", "percent", "mmhg", "min", "c", "kg", "g", "mg", "ml", "cm", "mm", "m", "uhr", "eur", "euro", "prozent", "puls", "bic", "swift", "blutdruck", "temperatur", "gewicht",
 ];
 
 /// Verwirft Funde des Modells, die erkennbar keine personenbezogene Angabe sind: Paragraphen,
@@ -30,7 +30,7 @@ const UNITS: &[&str] = &[
 pub fn plausible(f: &Finding) -> bool {
     let t = f.text.trim();
     // Paragraphen, Geldbeträge und bloße Jahreszahlen sind keine personenbezogenen Angaben.
-    if t.contains('§') || t.contains('€') || (t.len() == 4 && t.bytes().all(|b| b.is_ascii_digit())) {
+    if t.contains(['§', '€', '£', '$']) || (t.len() == 4 && t.bytes().all(|b| b.is_ascii_digit())) {
         return false;
     }
     let digits = t.chars().filter(char::is_ascii_digit).count();
@@ -46,6 +46,8 @@ pub fn plausible(f: &Finding) -> bool {
         // Bank- und Kartendaten haben viele Ziffern; "ZV-Kasse" oder "Krankenkasse" sind keine.
         Kind::Bank if digits < 4 => return false,
         // Ein Datum hat Tag, Monat und Jahr; "08.25" (Monat.Jahr) ist eine Abrechnungsperiode.
+        // A date needs digits; "end of the month", "Dienstagabend" are relative time words, not personal data.
+        Kind::Datum if !t.chars().any(|c| c.is_ascii_digit()) => return false,
         Kind::Datum if t.matches('.').count() < 2 && t.matches('/').count() < 2 && !t.chars().any(char::is_alphabetic) => return false,
         Kind::Person | Kind::Adresse if looks_like_organisation(t) => return false,
         _ => {}
@@ -326,14 +328,14 @@ mod tests {
     #[test]
     fn implausible_findings_are_dropped() {
         let f = |t: &str| Finding { text: t.into(), kind: Kind::Sonstiges };
-        for t in ["12 Monate", "3. Werktag", "§§ 44 ff. SGB X", "120/80 mmHg", "36,8 °C", "72/min", "Puls 72/min", "BIC: GENODEF1ABC", "4.261,90 €", "31,85 € pro Monat", "2023", "GENODEF1ABC", "COBADEFFXXX", "290,58", "1.234,56", "-512,41", "30", "1", "2,0"] {
+        for t in ["12 Monate", "3. Werktag", "§§ 44 ff. SGB X", "120/80 mmHg", "36,8 °C", "72/min", "Puls 72/min", "BIC: GENODEF1ABC", "4.261,90 €", "31,85 € pro Monat", "2023", "GENODEF1ABC", "COBADEFFXXX", "290,58", "1.234,56", "-512,41", "30", "1", "2,0", "14 days", "£522.77", "$19.99", "2:30 pm"] {
             assert!(!plausible(&f(t)), "{t}");
         }
         let kind = |t: &str, k: Kind| Finding { text: t.into(), kind: k };
-        for (t, k) in [("IBAN", Kind::Adresse), ("Kontoinhaber", Kind::Adresse), ("Ref. 21", Kind::Nummer), ("Leitstelle IuK", Kind::Person), ("Techniker Krankenkasse - West", Kind::Adresse), ("ZV-Kasse", Kind::Bank), ("08.25", Kind::Datum)] {
+        for (t, k) in [("IBAN", Kind::Adresse), ("Kontoinhaber", Kind::Adresse), ("Ref. 21", Kind::Nummer), ("Leitstelle IuK", Kind::Person), ("Techniker Krankenkasse - West", Kind::Adresse), ("ZV-Kasse", Kind::Bank), ("08.25", Kind::Datum), ("end of the month", Kind::Datum), ("Dienstagabend", Kind::Datum)] {
             assert!(!plausible(&kind(t, k)), "{t}");
         }
-        for (t, k) in [("Auestr. 14", Kind::Adresse), ("30449 Hannover", Kind::Adresse), ("10110164Z973", Kind::Nummer), ("Kerstin", Kind::Person), ("DE57***************6827", Kind::Bank), ("11.01.64", Kind::Datum)] {
+        for (t, k) in [("Auestr. 14", Kind::Adresse), ("30449 Hannover", Kind::Adresse), ("10110164Z973", Kind::Nummer), ("Kerstin", Kind::Person), ("DE57***************6827", Kind::Bank), ("11.01.64", Kind::Datum), ("14 March 1985", Kind::Datum), ("March 14, 1985", Kind::Datum)] {
             assert!(plausible(&kind(t, k)), "{t}");
         }
         for t in ["0341 1234567", "Anna Müller", "DE89 3704 0044 0532 0130 00", "K-678-31293", "12.03.1984", "Art-12 Tage"] {
