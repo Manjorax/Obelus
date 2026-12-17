@@ -11,7 +11,7 @@
 ![Plattform: Windows 10/11 x64](https://img.shields.io/badge/Plattform-Windows%2010%2F11%20x64-0078D4)
 ![Verarbeitung: lokal](https://img.shields.io/badge/Verarbeitung-lokal-2ea44f)
 
-[**⬇ Schwest herunterladen (Windows)**](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe)
+[**⬇ Schwest herunterladen (Windows)**](https://github.com/Manjorax/Schwest/releases/download/windows/Schwest-Setup.exe)
 
 </div>
 
@@ -42,7 +42,7 @@ _Vorschau der Oberfläche mit Beispieldaten._
 
 ## Installation
 
-1. [Schwest-Setup.exe herunterladen](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe).
+1. [Schwest-Setup.exe herunterladen](https://github.com/Manjorax/Schwest/releases/download/windows/Schwest-Setup.exe).
 2. Installer öffnen. Er richtet Schwest für den aktuellen Benutzer ein, Administratorrechte sind nicht nötig.
 
 **Voraussetzungen:** Windows 10 oder 11 (x64). Empfohlen sind 16 GB RAM. Eine dedizierte Grafikkarte wird nicht benötigt.
