@@ -2,7 +2,7 @@
 
 # Schwest
 
-**PDFs stapelweise schwärzen – lokal, dauerhaft und ohne Cloud-Zwang.**
+**Schwärzt vertrauliche Angaben in PDFs, dauerhaft, auf deinem Rechner und ohne Cloud.**
 
 [![Windows-Installer](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml/badge.svg)](https://github.com/Manjorax/Schwest/actions/workflows/windows.yml)
 [![Release](https://img.shields.io/github/v/release/Manjorax/Schwest?label=Release)](https://github.com/Manjorax/Schwest/releases/latest)
@@ -15,15 +15,29 @@
 
 </div>
 
+<!-- TODO: Demo-Animation docs/screenshots/demo.gif (ca. 900 px breit, unter 5 MB) -->
+
 ![Schwest Startansicht](docs/screenshots/start.png)
 
 _Vorschau der Oberfläche mit Beispieldaten._
 
+<!-- TODO: Screenshot der Prüfansicht docs/screenshots/pruefansicht.png -->
+
+## Warum Schwest?
+
+- **Dein Dokument verlässt den Rechner nicht.** Texterkennung und Sprachmodell laufen lokal. Es gibt kein Konto, keine Cloud und keine Telemetrie. Nach dem einmaligen Modell-Download funktioniert alles offline.
+- **Wirklich geschwärzt, nicht nur überdeckt.** Die Ausgabe besteht aus neu erzeugten Seitenbildern. Der geschwärzte Inhalt steckt nicht mehr im PDF.
+- **Du hast das letzte Wort.** Vor dem Speichern prüfst du jede Fundstelle und kannst Treffer entfernen oder ergänzen.
+- **Auch Scans, Handschrift und Unterschriften.** Unsichere Stellen werden markiert, statt sie still zu übergehen.
+- **Für Stapel gemacht.** Viele PDFs oder ganze Ordner in einem Durchgang, Originale bleiben unverändert.
+
 ## Inhalt
 
+- [Warum Schwest?](#warum-schwest)
 - [Funktionen](#funktionen)
 - [Installation](#installation)
 - [Verwendung](#verwendung)
+- [Datenschutz und Modelle](#datenschutz-und-modelle)
 - [Was die Ausgabe enthält](#was-die-ausgabe-enthält)
 - [Grenzen und Verantwortung](#grenzen-und-verantwortung)
 - [Mitmachen](#mitmachen)
@@ -58,6 +72,14 @@ Schwest bringt alles Nötige mit, auch llama.cpp. Eine Einrichtung oder ein eige
 3. **Schwärzen** anklicken. Schwest sucht die Stellen und zeigt sie zur Prüfung an.
 4. Mit **Prüfen** Stellen entfernen oder ergänzen, dann **Schwärzen und speichern**. Mit **Speichern** übernehmen Sie alle gefundenen Stellen ohne Prüfung.
 5. Ergebnisse mit **Öffnen** ansehen und **vor der Weitergabe prüfen**.
+
+## Datenschutz und Modelle
+
+- **Lokal:** PDF-Inhalte, erkannter Text und Treffer werden nur auf diesem Computer verarbeitet. Das Sprachmodell läuft über das mitgelieferte llama.cpp, die Texterkennung über ONNX Runtime.
+- **Einziger Download:** Beim ersten Stapel lädt Schwest einmalig das Sprachmodell **Gemma 3 4B IT** (etwa 2,5 GB) und prüft die SHA-256-Summe. Davor fragt es nach der Zustimmung zu den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms). Danach ist kein Internet mehr nötig.
+- **Update-Prüfung:** Auf Wunsch fragt Schwest bei GitHub nach einer neueren Version. Übertragen wird nur die Anfrage mit der IP-Adresse, keine Dateien oder Inhalte. Die Prüfung beim Start lässt sich abschalten (siehe [Updates](#updates)).
+- **Protokoll ohne Inhalte:** Das lokale Protokoll enthält Programmschritte und Fehler, aber keine Dateinamen oder Dokumentinhalte (siehe [Bei Problemen](#bei-problemen)).
+- **Modelle und Lizenzen:** Alle Bibliotheken und Modelle samt Lizenzen stehen in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Was die Ausgabe enthält
 
