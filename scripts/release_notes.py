@@ -1,23 +1,45 @@
 #!/usr/bin/env python3
-"""Erzeugt die Release-Notes eines Releases aus CHANGELOG.md.
+"""Builds the release notes of a release from CHANGELOG.md (English) and CHANGELOG.de.md (German).
 
-Regel (ohne Bump-Commit): Gibt es im Changelog schon einen Abschnitt `## [X.Y.Z]` für die Version,
-sind das die Notes. Sonst gelten die Einträge aus `## [Unreleased]`, die noch in keinem früheren
-Release stehen. So bekommt jedes automatische Patch-Release genau die Änderungen seit dem letzten.
+Rule (no bump commit): if a changelog already has a section `## [X.Y.Z]` for the version, that is
+the release's content. Otherwise the entries of `## [Unreleased]` that are not yet part of an earlier
+release apply, so every automatic patch release gets exactly the changes since the previous one.
 
-Aufruf: python3 scripts/release_notes.py VERSION   Notes auf stdout (braucht `gh` und GH_TOKEN für die bisherigen Releases)
-        python3 scripts/release_notes.py --check                    prüft nur den Aufbau
+The notes contain both languages under fixed headings, English first:
+
+    ## English
+    ...
+    ## Deutsch
+    ...
+
+The app splits on these two headings to show the part in the interface language. Both files must have
+the same structure (same sections, same `###` headings, same number of entries in the same order);
+`--check` verifies this. An entry counts as published if its English or its German line is already in
+an earlier release.
+
+Usage: python3 scripts/release_notes.py VERSION   notes on stdout (needs `gh` and GH_TOKEN for earlier releases)
+       python3 scripts/release_notes.py --check   checks only the structure
+       python3 scripts/release_notes.py --selftest
 """
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
+ROOT = Path(__file__).resolve().parent.parent
+EN_FILE = ROOT / "CHANGELOG.md"
+DE_FILE = ROOT / "CHANGELOG.de.md"
+
+EN_HEADING = "## English"
+DE_HEADING = "## Deutsch"
+EN_EMPTY = "No new entries in the changelog."
+DE_EMPTY = "Keine neuen Einträge im Änderungsprotokoll."
+EN_FOOTER = "Windows installer (x64). Everything needed is included; the language model is downloaded once on first start."
+DE_FOOTER = "Windows-Installer (x64). Alles Nötige ist enthalten, das Sprachmodell wird beim ersten Start einmalig geladen."
 
 
 def sections(text):
-    """Abschnitte „## [Name] …“ als {Name: Text}."""
+    """Sections "## [Name] …" as {name: text}."""
     out, name, body = {}, None, []
     for line in text.splitlines():
         m = re.match(r"## \[([^\]]+)\]", line)
@@ -32,31 +54,54 @@ def sections(text):
     return out
 
 
-def entries(body):
-    return {l.strip() for l in body.splitlines() if l.strip().startswith("- ")}
-
-
-def drop_published(body, published):
-    """Entfernt Einträge, die schon im vorherigen Release stehen, samt leer gewordener Überschriften."""
-    seen = {l.strip() for l in published.splitlines()}
-    kept, head = [], None
+def parse(body):
+    """Entries of a section as [(heading, line)], in order. Other text is ignored."""
+    out, head = [], None
     for line in body.splitlines():
         if line.startswith("### "):
-            head = line
+            head = line.strip()
         elif line.strip().startswith("- "):
-            if line.strip() in seen:
-                continue
-            if head:
-                kept += ["", head]
-                head = None
-            kept.append(line)
-        elif line.strip() and not line.startswith("#"):
-            continue
-    return "\n".join(kept).strip()
+            out.append((head, line.rstrip()))
+    return out
+
+
+def render(items):
+    """Entries as text with their `###` headings."""
+    out, head = [], None
+    for h, line in items:
+        if h != head:
+            out += ["", h] if h else [""]
+            head = h
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def structure(text):
+    """Sections with the headings and the number of entries each, for the comparison of both languages."""
+    result = {}
+    for name, body in sections(text).items():
+        counts, order = {}, []
+        for head, _ in parse(body):
+            if head not in counts:
+                order.append(head)
+            counts[head] = counts.get(head, 0) + 1
+        result[name] = [(h, counts[h]) for h in order]
+    return result
+
+
+def check_structure(en, de):
+    """Names the first difference between the two changelogs, or returns None."""
+    a, b = structure(en), structure(de)
+    if list(a) != list(b):
+        return f"Sections differ: {list(a)} vs {list(b)}"
+    for name in a:
+        if a[name] != b[name]:
+            return f"Section [{name}] differs: {a[name]} vs {b[name]}"
+    return None
 
 
 def published_bodies(limit=30):
-    """Notes aller bisherigen Installer-Releases (Tags v…); bei Fehler leer."""
+    """Notes of all earlier installer releases (tags v…); empty on error."""
     out = subprocess.run(["gh", "release", "list", "--limit", str(limit), "--json", "tagName", "--jq", ".[].tagName"], capture_output=True, text=True)
     bodies = []
     for tag in out.stdout.split():
@@ -66,27 +111,53 @@ def published_bodies(limit=30):
     return "\n".join(bodies)
 
 
-def notes(text, version, published=""):
-    found = sections(text)
-    if version in found and found[version]:
-        return found[version]
-    return drop_published(found.get("Unreleased", ""), published)
+def notes_pair(en_text, de_text, version, published=""):
+    """(English notes, German notes) of the version. Empty strings if there is nothing new."""
+    en, de = sections(en_text), sections(de_text)
+    if version in en and en[version]:
+        return en[version], de.get(version, "")
+    seen = {l.strip() for l in published.splitlines()}
+    en_items, de_items = parse(en.get("Unreleased", "")), parse(de.get("Unreleased", ""))
+    if len(en_items) != len(de_items):
+        raise SystemExit("CHANGELOG.md and CHANGELOG.de.md have a different number of entries under [Unreleased]")
+    keep = [i for i in range(len(en_items)) if en_items[i][1].strip() not in seen and de_items[i][1].strip() not in seen]
+    return render([en_items[i] for i in keep]), render([de_items[i] for i in keep])
+
+
+def combine(en, de):
+    """Both languages under fixed headings, English first, each with its installer line at the end."""
+    return f"{EN_HEADING}\n\n{en or EN_EMPTY}\n\n{EN_FOOTER}\n\n{DE_HEADING}\n\n{de or DE_EMPTY}\n\n{DE_FOOTER}"
+
+
+def selftest():
+    en = "## [Unreleased]\n\n### Added\n- A\n- B\n\n### Fixed\n- C\n\n## [0.1.0] - x\n\n### Added\n- Z\n"
+    de = "## [Unreleased]\n\n### Added\n- a\n- b\n\n### Fixed\n- c\n\n## [0.1.0] - x\n\n### Added\n- z\n"
+    assert notes_pair(en, de, "0.1.0") == ("### Added\n- Z", "### Added\n- z")
+    assert notes_pair(en, de, "0.1.1") == ("### Added\n- A\n- B\n\n### Fixed\n- C", "### Added\n- a\n- b\n\n### Fixed\n- c")
+    # An entry is published if either language is already in an earlier release (old releases were German only).
+    assert notes_pair(en, de, "0.1.1", "### Added\n- a\n- b") == ("### Fixed\n- C", "### Fixed\n- c")
+    assert notes_pair(en, de, "0.1.1", "- A\n- b\n- c") == ("", "")
+    assert combine("### Fixed\n- C", "### Fixed\n- c") == f"## English\n\n### Fixed\n- C\n\n{EN_FOOTER}\n\n## Deutsch\n\n### Fixed\n- c\n\n{DE_FOOTER}"
+    assert combine("x", "") == f"## English\n\nx\n\n{EN_FOOTER}\n\n## Deutsch\n\n{DE_EMPTY}\n\n{DE_FOOTER}"
+    assert combine("", "").count("## ") == 2
+    assert check_structure(en, de) is None
+    assert check_structure(en, de.replace("- b\n", "")) is not None
+    assert check_structure(en, de.replace("### Fixed", "### Changed")) is not None
+    print("ok")
 
 
 if __name__ == "__main__":
-    text = CHANGELOG.read_text()
     if "--selftest" in sys.argv:
-        t = "## [Unreleased]\n\n### Added\n- A\n- B\n\n### Fixed\n- C\n\n## [0.1.0] - x\n\n### Added\n- Z\n"
-        assert notes(t, "0.1.0") == "### Added\n- Z"
-        assert notes(t, "0.1.1") == "### Added\n- A\n- B\n\n### Fixed\n- C"
-        assert notes(t, "0.1.1", "### Added\n- A\n- B") == "### Fixed\n- C"
-        assert notes(t, "0.1.1", "- A\n- B\n- C") == ""
-        print("ok")
-    elif "--check" in sys.argv:
-        s = sections(text)
-        assert "Unreleased" in s, "Abschnitt [Unreleased] fehlt in CHANGELOG.md"
+        selftest()
+        sys.exit()
+    en_text, de_text = EN_FILE.read_text(encoding="utf-8"), DE_FILE.read_text(encoding="utf-8")
+    if "--check" in sys.argv:
+        assert "Unreleased" in sections(en_text), "Section [Unreleased] is missing in CHANGELOG.md"
+        assert "Unreleased" in sections(de_text), "Section [Unreleased] is missing in CHANGELOG.de.md"
+        problem = check_structure(en_text, de_text)
+        assert problem is None, f"CHANGELOG.md and CHANGELOG.de.md differ in structure: {problem}"
         print("ok")
     else:
         version = sys.argv[1]
-        body = notes(text, version, published_bodies())
-        print(body or "Keine neuen Einträge im Änderungsprotokoll.")
+        pair = notes_pair(en_text, de_text, version, published_bodies())
+        print(combine(*pair))

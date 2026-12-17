@@ -66,9 +66,29 @@ pub fn parse(current: &str, body: &str) -> Result<Update> {
     Ok(Update { current: current.into(), latest: tag.trim_start_matches(['v', 'V']).into(), newer: is_newer(current, tag), page: page.into(), installer, notes: Vec::new() })
 }
 
-/// Release-Notes der Versionen, die neuer sind als `current`, aus der Release-Liste von GitHub.
-/// Die Standardzeile zum Installer und leere Notes werden weggelassen.
-pub fn collect_notes(current: &str, list_json: &str) -> Vec<(String, String)> {
+const HEADING_EN: &str = "## English";
+const HEADING_DE: &str = "## Deutsch";
+
+/// Neuere Release-Notes enthalten beide Sprachen unter den festen Überschriften „## English“ und „## Deutsch“.
+/// Gibt den Teil der gewünschten Sprache zurück. Ohne diese Überschriften (ältere Releases) oder bei leerem
+/// Teil bleibt der ganze Text.
+pub fn pick_language(body: &str, english: bool) -> String {
+    let lines: Vec<&str> = body.lines().collect();
+    let find = |heading: &str| lines.iter().position(|l| l.trim_end() == heading);
+    let (Some(en), Some(de)) = (find(HEADING_EN), find(HEADING_DE)) else { return body.to_string() };
+    let part = match (english, en < de) {
+        (true, true) => &lines[en + 1..de],
+        (true, false) => &lines[en + 1..],
+        (false, true) => &lines[de + 1..],
+        (false, false) => &lines[de + 1..en],
+    };
+    let text = part.join("\n");
+    if text.trim().is_empty() { body.to_string() } else { text }
+}
+
+/// Release-Notes der Versionen, die neuer sind als `current`, aus der Release-Liste von GitHub, in der
+/// gewählten Sprache. Die Standardzeile zum Installer und leere Notes werden weggelassen.
+pub fn collect_notes(current: &str, list_json: &str, english: bool) -> Vec<(String, String)> {
     let Ok(json) = serde_json::from_str::<serde_json::Value>(list_json) else { return Vec::new() };
     let mut out: Vec<([u64; 3], String, String)> = Vec::new();
     for release in json.as_array().into_iter().flatten() {
@@ -80,11 +100,10 @@ pub fn collect_notes(current: &str, list_json: &str) -> Vec<(String, String)> {
             continue;
         }
         let Some(key) = parts(tag) else { continue };
-        let body: Vec<&str> = release["body"]
-            .as_str()
-            .unwrap_or("")
+        let text = pick_language(release["body"].as_str().unwrap_or(""), english);
+        let body: Vec<&str> = text
             .lines()
-            .filter(|l| !l.starts_with("Windows-Installer (x64)") && !l.starts_with("Keine neuen Einträge") && !l.starts_with("**Full Changelog**") && !l.starts_with("## What's Changed"))
+            .filter(|l| !l.starts_with("Windows-Installer (x64)") && !l.starts_with("Windows installer (x64)") && !l.starts_with("Keine neuen Einträge") && !l.starts_with("No new entries") && !l.starts_with("**Full Changelog**") && !l.starts_with("## What's Changed"))
             .collect();
         let body = body.join("\n").trim().to_string();
         if !body.is_empty() {
@@ -107,7 +126,7 @@ pub fn check(current: &str, url: &str) -> Result<Update> {
     // Die Notes sind eine Zugabe: Schlägt die Abfrage fehl, bleibt der Hinweis ohne „Was ist neu“.
     if update.newer && url == LATEST_URL {
         if let Some(list) = ureq::get(RELEASES_URL).set("User-Agent", "Obelus").set("Accept", "application/vnd.github+json").timeout(Duration::from_secs(8)).call().ok().and_then(|r| r.into_string().ok()) {
-            update.notes = collect_notes(current, &list);
+            update.notes = collect_notes(current, &list, crate::lang::is_english());
         }
     }
     Ok(update)
@@ -258,12 +277,34 @@ mod tests {
           {"tag_name":"v0.1.2","body":"### Changed\n- Neu 2","prerelease":false},
           {"tag_name":"v0.1.1","body":"### Fixed\n- Alt 1","prerelease":false},
           {"tag_name":"hand-model-1","body":"x","prerelease":true}]"####;
-        let notes = collect_notes("0.1.1", list);
+        let notes = collect_notes("0.1.1", list, false);
         assert_eq!(notes.len(), 2);
         assert_eq!(notes[0].0, "0.1.4");
         assert_eq!(notes[0].1, "### Added\n- Neu 4");
         assert_eq!(notes[1].0, "0.1.2");
-        assert!(collect_notes("0.1.4", list).is_empty());
-        assert!(collect_notes("0.1.1", "kein json").is_empty());
+        assert!(collect_notes("0.1.4", list, false).is_empty());
+        assert!(collect_notes("0.1.1", "kein json", false).is_empty());
+    }
+
+    #[test]
+    fn notes_follow_the_interface_language() {
+        let both = "## English\n\n### Added\n- New\n\nWindows installer (x64). All.\n\n## Deutsch\n\n### Added\n- Neu\n\nWindows-Installer (x64). Alles.";
+        assert_eq!(pick_language(both, true).trim(), "### Added\n- New\n\nWindows installer (x64). All.");
+        assert_eq!(pick_language(both, false).trim(), "### Added\n- Neu\n\nWindows-Installer (x64). Alles.");
+        // Ohne Sprachüberschriften, mit nur einer oder mit leerem Teil bleibt der ganze Text.
+        assert_eq!(pick_language("### Added\n- Alt", true), "### Added\n- Alt");
+        assert_eq!(pick_language("## English\n\nx", false), "## English\n\nx");
+        assert_eq!(pick_language("## English\n\n## Deutsch\n\ny", true), "## English\n\n## Deutsch\n\ny");
+        let json = serde_json::json!([
+            {"tag_name":"v0.2.0","body":both,"prerelease":false},
+            {"tag_name":"v0.1.9","body":"## English\n\nNo new entries in the changelog.\n\nWindows installer (x64). All.\n\n## Deutsch\n\nKeine neuen Einträge im Änderungsprotokoll.\n\nWindows-Installer (x64). Alles.","prerelease":false},
+            {"tag_name":"v0.1.8","body":"### Changed\n- Alt ohne Sprachtrennung","prerelease":false}
+        ]).to_string();
+        let en = collect_notes("0.1.7", &json, true);
+        assert_eq!(en.iter().map(|n| n.0.as_str()).collect::<Vec<_>>(), ["0.2.0", "0.1.8"]);
+        assert_eq!(en[0].1, "### Added\n- New");
+        assert_eq!(en[1].1, "### Changed\n- Alt ohne Sprachtrennung");
+        let de = collect_notes("0.1.7", &json, false);
+        assert_eq!(de[0].1, "### Added\n- Neu");
     }
 }
