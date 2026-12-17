@@ -56,7 +56,7 @@ _Interface preview with invented sample data._
 - **Permanent redaction:** the output contains only newly rendered page images. The redacted content is no longer in the PDF.
 - **Local first:** after the one-time model download, Obelus works offline.
 - **German and English:** the interface follows the system language and can be switched in the settings (German, English or system). The detection rules are tuned for German documents. English documents have not been measured yet (see [limits](#limits-and-responsibility)).
-- **Originals stay unchanged:** results are saved as `*_geschwaerzt.pdf` in a separate output folder.
+- **Originals stay unchanged:** results are saved in a separate output folder with a neutral name such as `Obelus_geschwaerzt_001.pdf`, because the original file name can itself reveal confidential details. A setting keeps the original name instead.
 
 ## Installation
 
@@ -121,7 +121,7 @@ On first start, Obelus downloads the Gemma 3 language model. The [Gemma Terms of
 
 ## Technology
 
-Obelus is written in Rust (Tauri 2, PDFium, ocrs, bundled llama.cpp with Gemma 3) and is ready to use without Ollama or a custom endpoint. Reasoning and open points are in [docs/TECHSTACK.md](docs/TECHSTACK.md) (German).
+Obelus is written in Rust (Tauri 2, PDFium, PaddleOCR via ONNX Runtime, bundled llama.cpp with Gemma 3) and is ready to use without Ollama or a custom endpoint. Reasoning and open points are in [docs/TECHSTACK.md](docs/TECHSTACK.md) (German).
 
 ## If something goes wrong
 
@@ -129,7 +129,7 @@ Obelus writes a log with program steps and errors, but without file names or con
 
 ## Updates
 
-Obelus can check for a newer version (Settings → “Check for updates”) and, if you wish, does so on start. It queries the public release information on GitHub. No files or contents are transmitted, only the request itself with the IP address. When a new version exists, a notice appears. **Update now** downloads the installer from GitHub (from this project only), compares it with the SHA-256 checksum published with the release, starts it and closes Obelus. Without a checksum in the release, or on an error, the link to the download page remains. There is no background update: it happens only when you click. The checksum protects against damaged downloads, but it is not a digital signature. The check on start can be turned off in the settings.
+Obelus can check for a newer version (Settings → “Check for updates”) and, if you wish, does so on start. It queries the public release information on GitHub. No files or contents are transmitted, only the request itself with the IP address. When a new version exists, a notice appears. **Update now** downloads the installer from GitHub (from this project only), compares it with the SHA-256 checksum published with the release, starts it and closes Obelus. Without a checksum in the release, or on an error, the link to the download page remains. There is no background update: it happens only when you click. The checksum protects against damaged downloads, but it is not a digital signature: it lies in the same release as the installer, so it does not help if the release itself were replaced. Each release therefore also names the checksum in its notes and carries a GitHub build attestation (provenance) that ties the installer to its source commit and build run; you can verify it with `gh attestation verify Obelus-Setup.exe -R Manjorax/Obelus`. The installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher. The check on start can be turned off in the settings.
 
 ## Versions
 

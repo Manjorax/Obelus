@@ -4,7 +4,16 @@ Alle nennenswerten Änderungen an Obelus stehen hier. Das Format folgt [Keep a C
 
 ## [Unreleased]
 
+### Added
+- Jede Datei zeigt jetzt einen Warnhinweis, wenn man sich nicht blind auf „alles gefunden“ verlassen kann: Das Sprachmodell war bei einigen Textabschnitten nicht beteiligt (nur feste Regeln), Seiten ohne erkennbaren Text (Texterkennung unsicher) oder unsichere Stellen. Der Hinweis bleibt auch nach dem Speichern sichtbar.
+
+### Security
+- Jedes Release nennt jetzt die SHA-256-Prüfsumme des Installers in den Release-Notes und enthält einen GitHub-Herkunftsnachweis (Build-Attestation), prüfbar mit `gh attestation verify`. Das ist keine Code-Signatur.
+- Der Schlüssel, der den lokalen Sprachmodell-Server schützt, wird auf allen Plattformen aus der kryptografischen Zufallsquelle des Betriebssystems erzeugt. Unter Windows kam er bisher aus einem Ersatzverfahren auf Basis von Uhrzeit und Prozess-ID.
+
 ### Changed
+- Ergebnisdateien bekommen jetzt standardmäßig einen neutralen Namen (`Obelus_geschwaerzt_001.pdf`, `Obelus_pseudonymisiert_001.pdf`), weil schon der Originalname vertrauliche Angaben wie einen Namen oder eine Diagnose verraten kann. Eine neue Einstellung behält den Originalnamen; sie warnt in den Einstellungen und nach dem Speichern vor dem Risiko.
+- Dokumentation und Lizenzhinweise nennen nicht mehr die frühere OCR-Bibliothek (ocrs), sondern PaddleOCR, das Obelus tatsächlich verwendet.
 - Das Änderungsprotokoll ist zweisprachig: `CHANGELOG.md` (Englisch) und `CHANGELOG.de.md` (Deutsch). Die Release-Notes enthalten beide Sprachen, Englisch zuerst. „Was ist neu“ in der App zeigt die Notes in der Sprache der Oberfläche; ältere Releases ohne Sprachtrennung erscheinen unverändert.
 
 ## [0.1.9] - 2026-12-17

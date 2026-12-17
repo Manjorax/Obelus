@@ -21,6 +21,7 @@ Usage: python3 scripts/release_notes.py VERSION   notes on stdout (needs `gh` an
        python3 scripts/release_notes.py --check   checks only the structure
        python3 scripts/release_notes.py --selftest
 """
+import os
 import re
 import subprocess
 import sys
@@ -124,9 +125,15 @@ def notes_pair(en_text, de_text, version, published=""):
     return render([en_items[i] for i in keep]), render([de_items[i] for i in keep])
 
 
-def combine(en, de):
-    """Both languages under fixed headings, English first, each with its installer line at the end."""
-    return f"{EN_HEADING}\n\n{en or EN_EMPTY}\n\n{EN_FOOTER}\n\n{DE_HEADING}\n\n{de or DE_EMPTY}\n\n{DE_FOOTER}"
+def combine(en, de, sha256=None):
+    """Both languages under fixed headings, English first, each with its installer line at the end.
+
+    With `sha256` each language gets the installer checksum and the command to verify the build provenance."""
+    en_foot, de_foot = EN_FOOTER, DE_FOOTER
+    if sha256:
+        en_foot += f"\n\nSHA-256 of Obelus-Setup.exe: `{sha256}`\nBuild provenance (not a code signature): `gh attestation verify Obelus-Setup.exe -R Manjorax/Obelus`"
+        de_foot += f"\n\nSHA-256 von Obelus-Setup.exe: `{sha256}`\nHerkunftsnachweis des Builds (keine Code-Signatur): `gh attestation verify Obelus-Setup.exe -R Manjorax/Obelus`"
+    return f"{EN_HEADING}\n\n{en or EN_EMPTY}\n\n{en_foot}\n\n{DE_HEADING}\n\n{de or DE_EMPTY}\n\n{de_foot}"
 
 
 def selftest():
@@ -140,6 +147,8 @@ def selftest():
     assert combine("### Fixed\n- C", "### Fixed\n- c") == f"## English\n\n### Fixed\n- C\n\n{EN_FOOTER}\n\n## Deutsch\n\n### Fixed\n- c\n\n{DE_FOOTER}"
     assert combine("x", "") == f"## English\n\nx\n\n{EN_FOOTER}\n\n## Deutsch\n\n{DE_EMPTY}\n\n{DE_FOOTER}"
     assert combine("", "").count("## ") == 2
+    with_sum = combine("x", "y", "ab" * 32)
+    assert with_sum.count("`" + "ab" * 32 + "`") == 2 and with_sum.count("gh attestation verify") == 2 and with_sum.count("## ") == 2
     assert check_structure(en, de) is None
     assert check_structure(en, de.replace("- b\n", "")) is not None
     assert check_structure(en, de.replace("### Fixed", "### Changed")) is not None
@@ -160,4 +169,4 @@ if __name__ == "__main__":
     else:
         version = sys.argv[1]
         pair = notes_pair(en_text, de_text, version, published_bodies())
-        print(combine(*pair))
+        print(combine(*pair, os.environ.get("OBELUS_SETUP_SHA256") or None))

@@ -4,7 +4,16 @@ All notable changes to Obelus are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+- Every file now shows a warning when a reliable "everything found" cannot be assumed: the language model was not involved in some text sections (only the fixed rules applied), pages without recognizable text (text recognition uncertain), or uncertain spots. The warning stays visible after saving.
+
+### Security
+- Each release now lists the installer's SHA-256 checksum in its notes and carries a GitHub build attestation (provenance), verifiable with `gh attestation verify`. This is not a code signature.
+- The key that protects the local language-model server is now generated with the operating system's cryptographic random source on all platforms. Previously Windows used a fallback derived from the clock and process id.
+
 ### Changed
+- Result files now get a neutral name by default (`Obelus_geschwaerzt_001.pdf`, `Obelus_pseudonymisiert_001.pdf`), because the original file name can itself reveal confidential details such as a name or a diagnosis. A new setting keeps the original name; it warns about the risk in the settings and after saving.
+- Documentation and license notices no longer mention the earlier OCR library (ocrs); they now name PaddleOCR, which Obelus actually uses.
 - The changelog is now bilingual: `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German). Release notes contain both languages, English first. "What's new" in the app shows the notes in the interface language; older releases without a language split are shown unchanged.
 
 ## [0.1.9] - 2026-12-17
