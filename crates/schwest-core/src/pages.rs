@@ -1,5 +1,6 @@
 //! PDF-Seiten mit PDFium rendern und vorhandenen Text samt Position lesen.
 use crate::geom::{Lines, Rect, Segment};
+use crate::lang::tr;
 use crate::{Error, Result};
 use pdfium_render::prelude::*;
 use std::path::Path;
@@ -92,13 +93,13 @@ pub fn load_pdfium(dir: Option<&Path>) -> Result<Pdfium> {
     }
     Pdfium::bind_to_system_library()
         .map(Pdfium::new)
-        .map_err(|_| Error::msg("Die PDF-Bibliothek (pdfium) fehlt. Bitte Schwest neu installieren."))
+        .map_err(|_| Error::msg(tr("Die PDF-Bibliothek (pdfium) fehlt. Bitte Schwest neu installieren.", "The PDF library (pdfium) is missing. Please reinstall Schwest.")))
 }
 
 pub fn open<'a>(pdfium: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>> {
     pdfium
         .load_pdf_from_file(path, None)
-        .map_err(|_| Error::msg("Keine lesbare, unverschlüsselte PDF mit Seiten."))
+        .map_err(|_| Error::msg(tr("Keine lesbare, unverschlüsselte PDF mit Seiten.", "No readable, unencrypted PDF with pages.")))
 }
 
 /// Skalierung: höchstens 3-fach, 10 Megapixel und 5200 Pixel Kantenlänge.

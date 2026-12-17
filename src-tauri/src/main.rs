@@ -1,6 +1,7 @@
 // Kein Konsolenfenster unter Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use schwest_core::lang::tr;
 use schwest_core::marks::{Mark, Pseudonyms};
 use schwest_core::ocr::Ocr;
 use schwest_core::redact::{self, Analysis, Attention, Mode, Options, PageInfo, Stage, Word};
@@ -91,7 +92,11 @@ fn guarded<T>(step: &str, work: impl FnOnce() -> Result<T, Error>) -> Result<T, 
         Err(p) => {
             let text = panic_text(p.as_ref());
             log(&format!("Absturz bei „{step}“: {text}"));
-            Err(Error::msg(format!("Unerwarteter Fehler bei „{step}“: {text}. Details stehen im Protokoll (Schwest → „Protokoll öffnen“).")))
+            Err(Error::msg(if schwest_core::lang::is_english() {
+                format!("Unexpected error in \"{step}\": {text}. Details are in the log (Schwest → \"Open log\").")
+            } else {
+                format!("Unerwarteter Fehler bei „{step}“: {text}. Details stehen im Protokoll (Schwest → „Protokoll öffnen“).")
+            }))
         }
     }
 }
@@ -115,10 +120,10 @@ async fn check_update() -> Result<serde_json::Value, String> {
 async fn install_update(app: AppHandle, state: State<'_, Shared>, installer: String, checksum: String) -> Result<(), String> {
     let prefix = schwest_core::update::PAGE_PREFIX;
     if !installer.starts_with(prefix) || !checksum.starts_with(prefix) || !installer.ends_with(schwest_core::update::INSTALLER_NAME) {
-        return Err("Diese Adresse darf nicht geladen werden.".into());
+        return Err(tr("Diese Adresse darf nicht geladen werden.", "This address may not be downloaded from.").into());
     }
-    if *state.busy.lock().map_err(|_| "Interner Fehler.")? {
-        return Err("Es läuft gerade ein Auftrag. Bitte warten Sie, bis er fertig ist.".into());
+    if *state.busy.lock().map_err(|_| tr("Interner Fehler.", "Internal error."))? {
+        return Err(tr("Es läuft gerade ein Auftrag. Bitte warten Sie, bis er fertig ist.", "A job is running. Please wait until it has finished.").into());
     }
     let handle = app.clone();
     let path = tauri::async_runtime::spawn_blocking(move || {
@@ -132,7 +137,7 @@ async fn install_update(app: AppHandle, state: State<'_, Shared>, installer: Str
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
     log("Update geladen und geprüft, Installer wird gestartet");
-    std::process::Command::new(&path).spawn().map_err(|e| format!("Der Installer ließ sich nicht starten: {e}"))?;
+    std::process::Command::new(&path).spawn().map_err(|e| format!("{} {e}", tr("Der Installer ließ sich nicht starten:", "The installer could not be started:")))?;
     app.exit(0);
     Ok(())
 }
@@ -141,10 +146,10 @@ async fn install_update(app: AppHandle, state: State<'_, Shared>, installer: Str
 #[tauri::command]
 fn open_release_page(url: String) -> Result<(), String> {
     if !url.starts_with(schwest_core::update::PAGE_PREFIX) {
-        return Err("Diese Adresse darf nicht geöffnet werden.".into());
+        return Err(tr("Diese Adresse darf nicht geöffnet werden.", "This address may not be opened.").into());
     }
     let (program, args): (&str, Vec<&str>) = if cfg!(windows) { ("explorer", vec![&url]) } else if cfg!(target_os = "macos") { ("open", vec![&url]) } else { ("xdg-open", vec![&url]) };
-    std::process::Command::new(program).args(args).spawn().map(|_| ()).map_err(|e| format!("Öffnen fehlgeschlagen: {e}"))
+    std::process::Command::new(program).args(args).spawn().map(|_| ()).map_err(|e| format!("{} {e}", tr("Öffnen fehlgeschlagen:", "Opening failed:")))
 }
 
 #[tauri::command]
@@ -170,7 +175,7 @@ fn pdfium(app: &AppHandle) -> Result<&'static schwest_core::Pdfium, Error> {
 }
 
 fn ocr(app: &AppHandle, shared: &Shared) -> Result<Arc<Ocr>, Error> {
-    let mut slot = shared.ocr.lock().map_err(|_| Error::msg("Interner Fehler."))?;
+    let mut slot = shared.ocr.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?;
     if let Some(o) = slot.as_ref() {
         return Ok(o.clone());
     }
@@ -213,6 +218,12 @@ fn describe(app: &AppHandle, paths: Vec<PathBuf>) -> Vec<FileInfo> {
         .collect()
 }
 
+/// Stellt die Sprache der Meldungen und Platzhalter um ("de" oder "en").
+#[tauri::command]
+fn set_language(code: String) {
+    schwest_core::lang::set(&code);
+}
+
 #[tauri::command]
 fn default_output_dir() -> String {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
@@ -221,7 +232,7 @@ fn default_output_dir() -> String {
 
 #[tauri::command]
 async fn pick_pdfs(app: AppHandle) -> Vec<FileInfo> {
-    let picked = app.dialog().file().add_filter("PDF-Dateien", &["pdf"]).blocking_pick_files().unwrap_or_default();
+    let picked = app.dialog().file().add_filter(tr("PDF-Dateien", "PDF files"), &["pdf"]).blocking_pick_files().unwrap_or_default();
     describe(&app, picked.into_iter().filter_map(|p| p.into_path().ok()).collect())
 }
 
@@ -245,10 +256,10 @@ async fn inspect_paths(app: AppHandle, paths: Vec<String>) -> Vec<FileInfo> {
 fn open_path(path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     if !p.exists() {
-        return Err("Die Datei wurde nicht gefunden.".into());
+        return Err(tr("Die Datei wurde nicht gefunden.", "The file was not found.").into());
     }
     let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(program).arg(&p).spawn().map(|_| ()).map_err(|e| format!("Öffnen fehlgeschlagen: {e}"))
+    std::process::Command::new(program).arg(&p).spawn().map(|_| ()).map_err(|e| format!("{} {e}", tr("Öffnen fehlgeschlagen:", "Opening failed:")))
 }
 
 /// Ob das Modell geladen werden muss und ob dafür noch die Zustimmung zu den Gemma-Bedingungen fehlt.
@@ -274,27 +285,27 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
     let cancel = shared.cancel.clone();
     let status = |text: String| emit(app, json!({"kind": "status", "text": text}));
 
-    status("Texterkennung wird geladen …".into());
+    status(tr("Texterkennung wird geladen …", "Loading text recognition …").into());
     let ocr = guarded("Texterkennung laden", || ocr(app, shared))?;
     let pdfium = guarded("PDF-Bibliothek laden", || pdfium(app))?;
     runtime::require_terms(&runtime::model_directory())?;
     let model = guarded("Sprachmodell prüfen oder laden", || {
         runtime::ensure_model(&runtime::model_directory(), runtime::MODEL_URL, runtime::MODEL_SIZE, runtime::MODEL_SHA256, &cancel, &mut |p| {
-            status(format!("Sprachmodell wird einmalig heruntergeladen · {p} %"))
+            status(format!("{} · {p} %", tr("Sprachmodell wird einmalig heruntergeladen", "Downloading the language model (one time only)")))
         })
     })?;
-    status("Erkennung wird gestartet …".into());
+    status(tr("Erkennung wird gestartet …", "Starting recognition …").into());
     let server = res.join("llama_runtime").join(if cfg!(windows) { "llama-server.exe" } else { "llama-server" });
     let gemma = guarded("Sprachmodell starten", || runtime::start(&server, &model, &cancel))?;
 
-    *shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))? = Pseudonyms::default();
+    *shared.pseudonyms.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))? = Pseudonyms::default();
     let options = Options { extra_terms: job.terms.clone(), searchable: job.searchable, mode: job.mode };
     for file in &job.files {
         cancel.check()?;
         let progress = &mut |stage: Stage, page: usize, total: usize| match stage {
             Stage::Detect => emit(app, json!({"kind": "page", "path": file, "page": page, "total": total})),
             Stage::Write => emit(app, json!({"kind": "writing", "path": file, "page": page, "total": total})),
-            Stage::Searchable => status(format!("Seite {page} von {total} wird durchsuchbar gemacht …")),
+            Stage::Searchable => status(if schwest_core::lang::is_english() { format!("Making page {page} of {total} searchable …") } else { format!("Seite {page} von {total} wird durchsuchbar gemacht …") }),
         };
         let analysis = match guarded("Datei analysieren", || redact::analyze(pdfium, &ocr, &gemma.endpoint, Path::new(file), &job.terms, &cancel, progress)) {
             Ok(a) => a,
@@ -306,14 +317,14 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
         };
         let summary = json!({"path": file, "areas": analysis.marks.len(), "unmatched": analysis.unmatched, "model_failed": analysis.model_failed, "blank_pages": analysis.blank_pages, "attention": analysis.attention.len()});
         if job.review {
-            shared.analyses.lock().map_err(|_| Error::msg("Interner Fehler."))?.insert(file.clone(), analysis);
+            shared.analyses.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?.insert(file.clone(), analysis);
             let mut event = summary;
             event["kind"] = json!("analyzed");
             emit(app, event);
             continue;
         }
         let exported = {
-            let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))?;
+            let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?;
             guarded("Datei schreiben", || redact::export(pdfium, &ocr, Path::new(file), &out_dir, &analysis.marks, &options, &mut pseudonyms, &cancel, progress))
         };
         match exported {
@@ -334,9 +345,9 @@ fn run_job(app: &AppHandle, shared: &Shared, job: Job) -> Result<(), Error> {
 fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), String> {
     std::fs::create_dir_all(&job.out_dir).map_err(|e| format!("Der Speicherort ist nicht nutzbar: {e}"))?;
     {
-        let mut busy = state.busy.lock().map_err(|_| "Interner Fehler.")?;
+        let mut busy = state.busy.lock().map_err(|_| tr("Interner Fehler.", "Internal error."))?;
         if *busy {
-            return Err("Es läuft bereits ein Auftrag.".into());
+            return Err(tr("Es läuft bereits ein Auftrag.", "A job is already running.").into());
         }
         *busy = true;
     }
@@ -347,7 +358,7 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
         let result = catch_unwind(AssertUnwindSafe(|| run_job(&app, &shared, job))).unwrap_or_else(|p| {
             let text = panic_text(p.as_ref());
             log(&format!("Absturz im Auftrag: {text}"));
-            Err(Error::msg(format!("Unerwarteter Fehler: {text}. Details stehen im Protokoll.")))
+            Err(Error::msg(if schwest_core::lang::is_english() { format!("Unexpected error: {text}. Details are in the log.") } else { format!("Unerwarteter Fehler: {text}. Details stehen im Protokoll.") }))
         });
         if let Err(e) = &result {
             log(&format!("Auftrag beendet mit Fehler: {e}"));
@@ -366,8 +377,8 @@ fn start_job(app: AppHandle, state: State<Shared>, job: Job) -> Result<(), Strin
 /// Daten für die Prüfansicht einer analysierten Datei.
 #[tauri::command]
 fn get_review(state: State<Shared>, path: String) -> Result<Review, String> {
-    let map = state.analyses.lock().map_err(|_| "Interner Fehler.")?;
-    let a = map.get(&path).ok_or("Diese Datei wurde noch nicht geprüft. Bitte zuerst schwärzen starten.")?;
+    let map = state.analyses.lock().map_err(|_| tr("Interner Fehler.", "Internal error."))?;
+    let a = map.get(&path).ok_or(tr("Diese Datei wurde noch nicht geprüft. Bitte zuerst schwärzen starten.", "This file has not been analyzed yet. Please start redaction first."))?;
     Ok(Review { pages: a.pages.clone(), marks: a.marks.clone(), words: a.words.clone(), attention: a.attention.clone(), unmatched: a.unmatched, blank_pages: a.blank_pages })
 }
 
@@ -387,8 +398,8 @@ async fn preview_page(app: AppHandle, path: String, page: usize, width: u32) -> 
 /// Sucht einen Begriff im erkannten Text und liefert zusätzliche Stellen.
 #[tauri::command]
 fn search_marks(state: State<Shared>, path: String, term: String, first_id: u32) -> Result<Vec<Mark>, String> {
-    let map = state.analyses.lock().map_err(|_| "Interner Fehler.")?;
-    let a = map.get(&path).ok_or("Diese Datei wurde noch nicht geprüft.")?;
+    let map = state.analyses.lock().map_err(|_| tr("Interner Fehler.", "Internal error."))?;
+    let a = map.get(&path).ok_or(tr("Diese Datei wurde noch nicht geprüft.", "This file has not been analyzed yet."))?;
     Ok(redact::find_text(a, &term, first_id))
 }
 
@@ -418,7 +429,7 @@ async fn export_file(app: AppHandle, request: ExportRequest) -> Result<Exported,
             let ocr = ocr(&app, &shared)?;
             let pdfium = pdfium(&app)?;
             let options = Options { extra_terms: vec![], searchable: request.searchable, mode: request.mode };
-            let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg("Interner Fehler."))?;
+            let mut pseudonyms = shared.pseudonyms.lock().map_err(|_| Error::msg(tr("Interner Fehler.", "Internal error.")))?;
             redact::export(pdfium, &ocr, Path::new(&request.path), &out_dir, &request.marks, &options, &mut pseudonyms, &Cancel::default(), &mut |_, _, _| {})
         })
         .map_err(|e| e.to_string())?;
@@ -438,7 +449,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job, open_log, check_update, install_update, open_release_page,
+            set_language, default_output_dir, pick_pdfs, pick_folder_pdfs, pick_output_dir, inspect_paths, open_path, model_status, accept_model_terms, cancel_job, start_job, open_log, check_update, install_update, open_release_page,
             get_review, preview_page, search_marks, export_file
         ])
         .run(tauri::generate_context!())

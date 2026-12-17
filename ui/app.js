@@ -1,9 +1,11 @@
 import { call, onJob, onDrop, native } from "./bridge.js";
-import { openReview } from "./review.js";
+import { openReview, refreshReview } from "./review.js";
+import { t, resolve, setLanguage, lang } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const files = new Map(); // Pfad -> { name, size, pages, state, detail, output }
 let running = false;
+let noticeKey = null; // Schlüssel des angezeigten Hinweises, damit er bei Sprachwechsel neu geschrieben wird
 
 const els = {
   drop: $("drop"), list: $("files"), section: $("list-section"), count: $("count"),
@@ -13,13 +15,28 @@ const els = {
 
 // ---- Einstellungen (nur im Speicher; der Schlüssel wird nie abgelegt) ----
 const stored = JSON.parse(localStorage.getItem("schwest.settings") || "{}");
-const settings = { terms: "", searchable: false, pseudonymize: false, reviewFirst: true, autoUpdate: true, outDir: "", ...stored };
+const settings = { language: "system", terms: "", searchable: false, pseudonymize: false, reviewFirst: true, autoUpdate: true, outDir: "", ...stored };
 const persist = () => {
   const { ...safe } = settings;
   localStorage.setItem("schwest.settings", JSON.stringify(safe));
 };
 
+/** Wendet die gewählte Sprache an (Oberfläche und Meldungen aus dem Kern). */
+async function applyLanguage() {
+  setLanguage(resolve(settings.language));
+  document.title = t("doc.title");
+  try { await call("set_language", { code: lang() }); } catch { /* Meldungen bleiben dann in der alten Sprache */ }
+}
+
+/** Nach einem Sprachwechsel: alles neu beschriften, was nicht über data-i18n läuft. */
+function refreshTexts() {
+  if (noticeKey && !els.notice.hidden) els.notice.textContent = t(noticeKey);
+  render();
+  refreshReview();
+}
+
 function syncForm() {
+  $("language").value = settings.language;
   $("out-dir").value = settings.outDir;
   $("terms").value = settings.terms;
   $("searchable").checked = settings.searchable;
@@ -28,6 +45,8 @@ function syncForm() {
   $("auto-update").checked = settings.autoUpdate;
 }
 function readForm() {
+  const before = settings.language;
+  settings.language = $("language").value;
   settings.outDir = $("out-dir").value.trim();
   settings.terms = $("terms").value;
   settings.searchable = $("searchable").checked;
@@ -35,19 +54,21 @@ function readForm() {
   settings.reviewFirst = $("review-first").checked;
   settings.autoUpdate = $("auto-update").checked;
   persist();
+  if (settings.language !== before) applyLanguage().then(refreshTexts);
 }
 
 // ---- Dateiliste ----
-const fmtSize = (bytes) => bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
-const pages = (n) => (n === 1 ? "1 Seite" : `${n} Seiten`);
+const fmtSize = (bytes) => bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1).replace(".", lang() === "de" ? "," : ".")} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+const pages = (n) => (n === 1 ? t("pages.one") : t("pages.many", { n }));
+const fileDetail = (f) => `${pages(f.pages)} · ${fmtSize(f.size)}`;
 
 function add(items) {
   let added = 0;
   for (const item of items) {
-    if (!files.has(item.path)) { files.set(item.path, { ...item, state: "ready", detail: `${pages(item.pages)} · ${fmtSize(item.size)}` }); added++; }
+    if (!files.has(item.path)) { files.set(item.path, { ...item, state: "ready", detail: { key: "file" } }); added++; }
   }
   render();
-  if (!added && items.length === 0) say("Keine PDF-Dateien gefunden.");
+  if (!added && items.length === 0) say(t("none.found"));
 }
 
 function render() {
@@ -59,17 +80,28 @@ function render() {
   els.list.replaceChildren(...[...files].map(([path, f]) => row(path, f)));
   const values = [...files.values()];
   const pending = values.filter((f) => f.state !== "done" && f.state !== "review").length;
-  const verb = settings.pseudonymize ? "pseudonymisieren" : "schwärzen";
-  els.start.disabled = running || pending === 0;
-  els.start.textContent = pending === 0 ? "Alles bearbeitet" : pending > 1 ? `${pending} PDFs ${verb}` : `PDF ${verb}`;
+    els.start.disabled = running || pending === 0;
+  const mode = settings.pseudonymize ? "pseudo" : "redact";
+  els.start.textContent = pending === 0 ? t("start.done") : pending > 1 ? t(`start.many.${mode}`, { n: pending }) : t(`start.one.${mode}`);
   const toSave = values.filter((f) => f.state === "review").length;
   els.saveAll.hidden = running || toSave === 0;
-  els.saveAll.textContent = toSave > 1 ? `Alle ${toSave} speichern` : "Speichern";
+  els.saveAll.textContent = toSave > 1 ? t("save.all", { n: toSave }) : t("save");
   els.start.hidden = running || toSave > 0;
   $("pick-files").disabled = $("pick-folder").disabled = $("clear").disabled = running;
 }
 
-const LABEL = { ready: "Bereit", wait: "Wartet", work: "Wird bearbeitet", review: "Zu prüfen", done: "Fertig", error: "Fehler" };
+
+/** Zeilentext einer Datei: feste Angaben werden bei Sprachwechsel neu gebildet. */
+function detailText(f) {
+  const d = f.detail;
+  if (d === null || d === undefined) return "";
+  if (typeof d === "string") return d;
+  if (d.key === "file") return fileDetail(f);
+  if (d.key === "summary") return summaryString(d.params);
+  if (d.key === "saved") return t("saved.detail", { n: d.params.n, tail: t(d.params.tail) });
+  if (d.key === "text") return d.params.text;
+  return t(d.key, d.params);
+}
 
 function row(path, f) {
   const li = document.createElement("li");
@@ -77,16 +109,16 @@ function row(path, f) {
   li.dataset.state = f.state;
   li.dataset.path = path;
   const name = Object.assign(document.createElement("span"), { className: "name", textContent: f.name, title: path });
-  const detail = Object.assign(document.createElement("span"), { className: "detail" + (f.state === "error" ? " err" : ""), textContent: f.detail });
-  const state = Object.assign(document.createElement("span"), { className: "state", textContent: LABEL[f.state] });
+  const detail = Object.assign(document.createElement("span"), { className: "detail" + (f.state === "error" ? " err" : ""), textContent: detailText(f) });
+  const state = Object.assign(document.createElement("span"), { className: "state", textContent: t(`state.${f.state}`) });
   const actions = document.createElement("span");
   actions.className = "actions";
-  if (f.state === "done") actions.append(button("Öffnen", "primary", () => call("open_path", { path: f.output }), `${f.name} geöffnet im Standardprogramm`));
+  if (f.state === "done") actions.append(button(t("btn.open"), "primary", () => call("open_path", { path: f.output }), t("btn.open.aria", { name: f.name })));
   if (f.state === "review" && !running) {
-    actions.append(button("Prüfen", "primary", () => review(path), `${f.name} prüfen`));
-    actions.append(button("Speichern", "ghost", () => saveNow(path), `${f.name} ohne Prüfung speichern`));
+    actions.append(button(t("btn.review"), "primary", () => review(path), t("btn.review.aria", { name: f.name })));
+    actions.append(button(t("btn.savenow"), "ghost", () => saveNow(path), t("btn.savenow.aria", { name: f.name })));
   }
-  if (!running && f.state !== "done" && f.state !== "review") actions.append(button("Entfernen", "ghost", () => { files.delete(path); render(); }, `${f.name} entfernen`));
+  if (!running && f.state !== "done" && f.state !== "review") actions.append(button(t("btn.remove"), "ghost", () => { files.delete(path); render(); }, t("btn.remove.aria", { name: f.name })));
   const meter = document.createElement("span");
   meter.className = "meter";
   meter.setAttribute("aria-hidden", "true");
@@ -117,7 +149,7 @@ function setRunning(value) {
 async function termsAccepted() {
   const status = await call("model_status");
   if (!status.needs_terms) return true;
-  const dialog = $("terms");
+  const dialog = $("terms-dialog");
   const answer = await new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true });
     dialog.returnValue = "no";
@@ -130,14 +162,14 @@ async function termsAccepted() {
 
 async function start() {
   readForm();
-  if (!(await termsAccepted())) { say("Ohne Zustimmung zu den Gemma-Bedingungen kann Schwest das Sprachmodell nicht laden."); return; }
+  if (!(await termsAccepted())) { say(t("no.terms")); return; }
   const todo = [...files].filter(([, f]) => f.state !== "done" && f.state !== "review").map(([p]) => p);
-  if (!todo.length) { say("Alle Dateien sind schon geschwärzt."); return; }
-  for (const p of todo) Object.assign(files.get(p), { state: "wait", detail: "Wartet auf die Bearbeitung", progress: 0 });
+  if (!todo.length) { say(t("all.done")); return; }
+  for (const p of todo) Object.assign(files.get(p), { state: "wait", detail: { key: "wait.detail" }, progress: 0 });
   els.progress.max = todo.length; els.progress.value = 0;
-  els.notice.hidden = true;
+  els.notice.hidden = true; noticeKey = null;
   setRunning(true);
-  say("Wird vorbereitet. Beim ersten Mal kann das einige Minuten dauern.");
+  say(t("preparing"));
   const terms = settings.terms.split(",").map((t) => t.trim()).filter(Boolean);
   try {
     await call("start_job", { job: {
@@ -145,18 +177,19 @@ async function start() {
       mode: settings.pseudonymize ? "pseudonymize" : "redact", review: settings.reviewFirst,
     } });
   } catch (error) {
-    finish(`Das hat nicht geklappt: ${error}`);
+    finish(t("failed", { error }));
   }
 }
 
 let doneCount = 0;
 function finish(text, ok = false) {
-  for (const f of files.values()) if (f.state === "wait" || f.state === "work") Object.assign(f, { state: "ready", detail: "Nicht bearbeitet", progress: 0 });
+  for (const f of files.values()) if (f.state === "wait" || f.state === "work") Object.assign(f, { state: "ready", detail: { key: "not.processed" }, progress: 0 });
   setRunning(false);
   say(text);
   if (ok) {
     els.notice.hidden = false;
-    els.notice.textContent = "Bitte prüfen Sie jede geschwärzte Datei, bevor Sie sie weitergeben. Die automatische Erkennung kann Stellen übersehen, besonders bei Handschrift, kleiner Schrift und schlechten Scans. Gelb markierte Stellen in der Prüfansicht sind unsicher gelesen oder Handschrift.";
+    noticeKey = "notice.check";
+    els.notice.textContent = t(noticeKey);
   }
 }
 
@@ -165,20 +198,20 @@ onJob((e) => {
   switch (e.kind) {
     case "status": say(e.text); break;
     case "page":
-      Object.assign(f, { state: "work", progress: (e.page - 1) / e.total, detail: `Seite ${e.page} von ${e.total} wird geprüft` });
-      say(`${f.name}: Seite ${e.page} von ${e.total}`);
+      Object.assign(f, { state: "work", progress: (e.page - 1) / e.total, detail: { key: "page.checking", params: { page: e.page, total: e.total } } });
+      say(t("page.status", { name: f.name, page: e.page, total: e.total }));
       break;
     case "writing":
-      Object.assign(f, { state: "work", progress: (e.page - 1) / e.total, detail: `Seite ${e.page} von ${e.total} wird geschrieben` });
+      Object.assign(f, { state: "work", progress: (e.page - 1) / e.total, detail: { key: "page.writing", params: { page: e.page, total: e.total } } });
       break;
     case "analyzed":
       reviewCount++;
-      Object.assign(f, { state: "review", progress: 1, detail: summaryText(e, "gefunden. Bitte prüfen.") });
+      Object.assign(f, { state: "review", progress: 1, detail: summaryText(e, "found.review") });
       els.progress.value = doneCount + errorCount + reviewCount;
       break;
     case "ok": {
       doneCount++;
-      Object.assign(f, { state: "done", output: e.output, progress: 1, detail: summaryText(e, settings.pseudonymize ? "ersetzt" : "geschwärzt") });
+      Object.assign(f, { state: "done", output: e.output, progress: 1, detail: summaryText(e, settings.pseudonymize ? "tail.pseudo" : "tail.redact") });
       els.progress.value = doneCount + errorCount + reviewCount;
       break;
     }
@@ -189,14 +222,14 @@ onJob((e) => {
       break;
     case "done":
       finish(reviewCount
-        ? `${reviewCount} ${reviewCount === 1 ? "Datei wartet" : "Dateien warten"} auf Ihre Prüfung.${errorCount ? " Fehler bei " + errorCount + "." : ""}`
-        : `${doneCount} von ${doneCount + errorCount} Dateien bearbeitet.${errorCount ? " Mit Fehlern bei " + errorCount + "." : ""}`, doneCount > 0);
+        ? (reviewCount === 1 ? t("waiting.one") : t("waiting.many", { n: reviewCount })) + (errorCount ? t("errors.at", { n: errorCount }) : "")
+        : t("processed", { done: doneCount, total: doneCount + errorCount }) + (errorCount ? t("processed.errors", { n: errorCount }) : ""), doneCount > 0);
       break;
     case "update_progress":
-      for (const t of [$("update-result"), els.notice]) if (t.textContent.startsWith("Neue Version wird geladen")) t.textContent = `Neue Version wird geladen … ${e.percent} %`;
+      for (const n of [$("update-result"), els.notice]) if (n.dataset.loading) n.textContent = `${t("update.loading")} ${e.percent} %`;
       break;
-    case "cancelled": finish("Abgebrochen. Fertige Dateien bleiben erhalten."); break;
-    case "blocked": finish(`Einrichtung fehlgeschlagen: ${e.message}`); break;
+    case "cancelled": finish(t("cancelled")); break;
+    case "blocked": finish(t("setup.failed", { message: e.message })); break;
   }
   render();
 });
@@ -204,9 +237,13 @@ let errorCount = 0;
 let reviewCount = 0;
 const resetCounters = () => { doneCount = 0; errorCount = 0; reviewCount = 0; };
 
+/** Beschreibt eine Zusammenfassung so, dass sie bei Sprachwechsel neu formuliert werden kann. */
 function summaryText(e, tail) {
-  const rest = [e.unmatched && `${e.unmatched} Fundstellen ohne Position`, e.blank_pages && `${e.blank_pages} Seiten ohne erkannten Text`, e.attention && `${e.attention} unsicher gelesene Stellen (Handschrift?)`].filter(Boolean);
-  return `${e.areas} Stellen ${tail}${rest.length ? " · " + rest.join(", ") : ""}`;
+  return { key: "summary", params: { areas: e.areas, tail, unmatched: e.unmatched, blank: e.blank_pages, attention: e.attention } };
+}
+function summaryString({ areas, tail, unmatched, blank, attention }) {
+  const rest = [unmatched && t("sum.unmatched", { n: unmatched }), blank && t("sum.blank", { n: blank }), attention && t("sum.attention", { n: attention })].filter(Boolean);
+  return `${t("sum.areas", { n: areas, tail: t(tail) })}${rest.length ? " · " + rest.join(", ") : ""}`;
 }
 
 // ---- Bedienung ----
@@ -214,20 +251,20 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (error) { 
 $("open-log").addEventListener("click", guard(async () => call("open_log")));
 $("pick-files").addEventListener("click", guard(async () => add(await call("pick_pdfs"))));
 $("pick-folder").addEventListener("click", guard(async () => add(await call("pick_folder_pdfs"))));
-$("clear").addEventListener("click", () => { files.clear(); els.notice.hidden = true; say("Bereit."); render(); });
+$("clear").addEventListener("click", () => { files.clear(); els.notice.hidden = true; say(t("status.ready")); render(); });
 els.start.addEventListener("click", () => { resetCounters(); start(); });
-els.cancel.addEventListener("click", () => { call("cancel_job"); els.cancel.disabled = true; say("Wird nach dem aktuellen Schritt beendet …"); });
+els.cancel.addEventListener("click", () => { call("cancel_job"); els.cancel.disabled = true; say(t("cancelling")); });
 /** „Was ist neu“: Release-Notes als einfache Liste (nur Text, kein HTML aus der Quelle). */
 function renderNotes(target, notes) {
   if (!notes?.length) return;
   const details = document.createElement("details");
   details.className = "whatsnew";
   const summary = document.createElement("summary");
-  summary.textContent = "Was ist neu";
+  summary.textContent = t("whatsnew");
   details.append(summary);
   for (const { version, body } of notes) {
     const h = document.createElement("h3");
-    h.textContent = `Version ${version}`;
+    h.textContent = t("version", { v: version });
     details.append(h);
     let list = null;
     for (const raw of body.split("\n")) {
@@ -251,25 +288,25 @@ function renderNotes(target, notes) {
 /** Fragt nach einer neueren Version. Bei „stumm“ erscheint nur ein Hinweis, wenn es eine gibt. */
 async function checkUpdate(silent) {
   const out = $("update-result");
-  if (!silent) out.textContent = "Wird geprüft …";
+  if (!silent) out.textContent = t("update.checking");
   try {
     const u = await call("check_update");
     if (u.newer) {
-      out.textContent = `Version ${u.latest} ist verfügbar (installiert: ${u.current}). `;
+      out.textContent = t("update.available", u);
       const actions = (target) => {
-        if (u.installer && u.checksum) target.append(button("Jetzt aktualisieren", "primary", () => installUpdate(u, target), "Neue Version laden, prüfen und installieren"));
-        target.append(button("Download-Seite öffnen", "link", () => call("open_release_page", { url: u.page })));
+        if (u.installer && u.checksum) target.append(button(t("update.now"), "primary", () => installUpdate(u, target), t("update.now.aria")));
+        target.append(button(t("update.page"), "link", () => call("open_release_page", { url: u.page })));
       };
       actions(out);
       renderNotes($("update-notes"), u.notes);
       if (silent) {
         els.notice.hidden = false;
-        els.notice.textContent = `Neue Version ${u.latest} verfügbar (installiert: ${u.current}). `;
+        els.notice.textContent = t("update.available.notice", u);
         actions(els.notice);
         renderNotes(els.notice, u.notes);
       }
     } else if (!silent) {
-      out.textContent = `Schwest ist aktuell (Version ${u.current}).`;
+      out.textContent = t("update.current", u);
     }
   } catch (error) {
     if (!silent) out.textContent = String(error);
@@ -277,13 +314,16 @@ async function checkUpdate(silent) {
 }
 /** Lädt die neue Version, prüft die Prüfsumme, startet den Installer und beendet Schwest. */
 async function installUpdate(u, target) {
-  target.textContent = "Neue Version wird geladen … 0 %";
+  target.dataset.loading = "1";
+  target.textContent = `${t("update.loading")} 0 %`;
   try {
     await call("install_update", { installer: u.installer, checksum: u.checksum });
-    target.textContent = "Der Installer startet. Schwest beendet sich jetzt.";
+    delete target.dataset.loading;
+    target.textContent = t("update.starting");
   } catch (error) {
+    delete target.dataset.loading;
     target.textContent = `${String(error)} `;
-    target.append(button("Download-Seite öffnen", "link", () => call("open_release_page", { url: u.page })));
+    target.append(button(t("update.page"), "link", () => call("open_release_page", { url: u.page })));
   }
 }
 
@@ -304,6 +344,7 @@ if (!native) { // Im Browser: Ablegen nimmt die Attrappen-Dateien
 }
 window.addEventListener("beforeunload", (e) => { if (running) e.preventDefault(); });
 
+await applyLanguage();
 if (!settings.outDir) settings.outDir = await call("default_output_dir");
 syncForm();
 render();
@@ -311,17 +352,18 @@ render();
 // ---- Prüfen und Speichern ----
 async function exportMarks(path, marks) {
   const f = files.get(path);
-  Object.assign(f, { state: "work", detail: "Wird geschrieben …", progress: 0.5 });
+  Object.assign(f, { state: "work", detail: { key: "writing" }, progress: 0.5 });
   render();
   try {
     const out = await call("export_file", { request: { path, out_dir: settings.outDir, marks, searchable: settings.searchable,
       mode: settings.pseudonymize ? "pseudonymize" : "redact" } });
-    Object.assign(f, { state: "done", output: out.output, progress: 1, detail: `${out.areas} Stellen ${settings.pseudonymize ? "ersetzt" : "geschwärzt"}` });
-    say(`${f.name} gespeichert.`);
+    Object.assign(f, { state: "done", output: out.output, progress: 1, detail: { key: "saved", params: { n: out.areas, tail: settings.pseudonymize ? "tail.pseudo" : "tail.redact" } } });
+    say(t("saved.status", { name: f.name }));
     els.notice.hidden = false;
-    els.notice.textContent = "Bitte prüfen Sie die gespeicherte Datei, bevor Sie sie weitergeben.";
+    noticeKey = "saved.notice";
+    els.notice.textContent = t(noticeKey);
   } catch (error) {
-    Object.assign(f, { state: "review", detail: `Speichern fehlgeschlagen: ${error}` });
+    Object.assign(f, { state: "review", detail: { key: "save.failed", params: { error } } });
     throw error;
   } finally { render(); }
 }

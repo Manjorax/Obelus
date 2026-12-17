@@ -2,6 +2,7 @@
 //!
 //! Ablauf: Textzeilen finden (DB-Netz), jede Zeile zuschneiden und lesen (CRNN, CTC).
 use crate::geom::{Lines, Rect, Segment};
+use crate::lang::tr;
 use crate::pages::Image;
 use crate::{Error, Result};
 use ort::session::Session;
@@ -432,7 +433,7 @@ impl Ocr {
     /// Wie `lines`, meldet zusätzlich Stellen, die nicht oder nur unsicher gelesen wurden.
     pub fn scan(&self, image: &Image, scale: f32, native: &Lines) -> Result<Scan> {
         let Some(engines) = &self.engines else { return Ok(Scan::default()) };
-        let mut engines = engines.lock().map_err(|_| Error::msg("OCR ist nicht verfügbar."))?;
+        let mut engines = engines.lock().map_err(|_| Error::msg(tr("OCR ist nicht verfügbar.", "OCR is not available.")))?;
         let mut boxes = Self::detect(&mut engines, image)?;
         // Lesereihenfolge: von oben nach unten, bei gleicher Zeile von links nach rechts.
         boxes.sort_by(|a, b| {

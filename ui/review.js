@@ -1,19 +1,30 @@
 // Prüfansicht: Stellen ansehen, entfernen, ergänzen. Erst danach wird die PDF geschrieben.
 import { call } from "./bridge.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
-const KIND = { person: "Person", adresse: "Adresse", datum: "Datum", telefon: "Telefon", email: "E-Mail", bank: "Konto",
-  nummer: "Nummer", gesundheit: "Gesundheit", begriff: "Begriff", sonstiges: "Angabe", manuell: "Eigene Stelle", unterschrift: "Unterschrift", handschrift: "Handschrift" };
-const markName = (m) => m.text || (m.kind === "unterschrift" ? "Unterschrift oder Stempel" : m.kind === "handschrift" ? "Handschrift (unsicher gelesen)" : "Eigener Bereich");
-
-// Stellen, die die Erkennung nicht sicher lesen konnte (Handschrift, Unterschrift, Stempel).
-const ATT = { unlesbar: "Schrift nicht lesbar (Handschrift?)", unsicher: "Unsicher gelesen (Handschrift?)", tinte: "Tinte ohne Text (Unterschrift?)" };
+const kindName = (k) => t(`kind.${k}`);
+const markName = (m) => m.text || (m.kind === "unterschrift" ? t("mark.signature") : m.kind === "handschrift" ? t("mark.hand") : t("mark.area"));
+const attName = (k) => t(`att.${k}`);
 
 let state = null;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const pct = (v, total) => `${(v / total) * 100}%`;
 const activeCount = () => state.marks.filter((m) => m.on).length;
+
+const saveLabel = () => t(state.pseudonymize ? "review.save.pseudo" : "review.save.redact");
+
+/** Nach einem Sprachwechsel bei offener Prüfansicht neu beschriften. */
+export function refreshReview() {
+  if (!state) return;
+  $("review-title").textContent = t("review.title", { name: state.name });
+  if (!state.saving) $("review-save").textContent = saveLabel();
+  $("page-label").textContent = t("page.label", { page: state.page + 1, total: state.data.pages.length });
+  $("sheet-img").alt = t("sheet.page.alt", { page: state.page + 1, total: state.data.pages.length, name: state.name });
+  drawOverlay();
+  renderList();
+}
 
 export function isOpen() { return state !== null; }
 
@@ -22,8 +33,8 @@ export async function openReview({ path, name, pseudonymize, onSave, onClose }) 
   const data = await call("get_review", { path });
   state = { path, name, pseudonymize, onSave, onClose, data, page: 0, nextId: 100000, saving: false,
     marks: data.marks.map((m) => ({ ...m, on: true })), draft: null };
-  $("review-title").textContent = `Prüfen: ${name}`;
-  $("review-save").textContent = pseudonymize ? "Mit Platzhaltern speichern" : "Schwärzen und speichern";
+  $("review-title").textContent = t("review.title", { name });
+  $("review-save").textContent = saveLabel();
   document.body.classList.add("reviewing");
   $("review").hidden = false;
   $("review-title").tabIndex = -1;
@@ -44,11 +55,11 @@ export function closeReview() {
 async function showPage(index) {
   const { data } = state;
   state.page = Math.max(0, Math.min(data.pages.length - 1, index));
-  $("page-label").textContent = `Seite ${state.page + 1} von ${data.pages.length}`;
+  $("page-label").textContent = t("page.label", { page: state.page + 1, total: data.pages.length });
   $("page-prev").disabled = state.page === 0;
   $("page-next").disabled = state.page === data.pages.length - 1;
   const img = $("sheet-img");
-  img.alt = `Seite ${state.page + 1} von ${data.pages.length} der Datei ${state.name}`;
+  img.alt = t("sheet.page.alt", { page: state.page + 1, total: data.pages.length, name: state.name });
   const wanted = state.page;
   const src = await call("preview_page", { path: state.path, page: wanted, width: 1400 });
   if (!state || state.page !== wanted) return;
@@ -69,15 +80,15 @@ function drawOverlay() {
   for (const w of data.words.filter((x) => x.page === page)) {
     const b = box(w, "word");
     b.tabIndex = -1;
-    b.title = `„${w.text}“ ergänzen`;
+    b.title = t("word.add", { text: w.text });
     b.setAttribute("aria-hidden", "true");
     b.dataset.word = JSON.stringify({ left: w.left, top: w.top, right: w.right, bottom: w.bottom, text: w.text });
     nodes.push(b);
   }
   for (const a of (data.attention || []).filter((x) => x.page === page)) {
     const b = box(a, `att ${a.kind}`);
-    b.setAttribute("aria-label", `${ATT[a.kind]}. Zum Schwärzen anklicken.`);
-    b.append(el("span", { className: "tag", textContent: ATT[a.kind] }));
+    b.setAttribute("aria-label", t("att.click", { label: attName(a.kind) }));
+    b.append(el("span", { className: "tag", textContent: attName(a.kind) }));
     b.addEventListener("click", () => addManual({ left: a.left, top: a.top, right: a.right, bottom: a.bottom }));
     nodes.push(b);
   }
@@ -85,12 +96,12 @@ function drawOverlay() {
     const b = box(m, `mk${m.on ? "" : " off"}`);
     b.dataset.id = m.id;
     b.setAttribute("aria-pressed", String(m.on));
-    b.setAttribute("aria-label", `${markName(m)}, ${KIND[m.kind]}, ${m.on ? "wird ersetzt" : "bleibt sichtbar"}`);
-    b.append(el("span", { className: "tag", textContent: `${KIND[m.kind]}${m.on ? "" : " · bleibt sichtbar"}` }));
+    b.setAttribute("aria-label", t("mark.aria", { name: markName(m), kind: kindName(m.kind), state: t(m.on ? (state.pseudonymize ? "mark.on.pseudo" : "mark.on.redact") : "mark.off") }));
+    b.append(el("span", { className: "tag", textContent: `${kindName(m.kind)}${m.on ? "" : t("mark.tag.off")}` }));
     b.addEventListener("click", () => toggle(m.id));
     if (m.manual) {
       // Eigene Bereiche lassen sich auch ganz entfernen.
-      const del = el("span", { className: "del", textContent: "×", title: "Bereich entfernen", role: "button" });
+      const del = el("span", { className: "del", textContent: "×", title: t("mark.del"), role: "button" });
       del.addEventListener("click", (e) => { e.stopPropagation(); removeMark(m.id); });
       b.append(del);
     }
@@ -115,12 +126,12 @@ function toggle(id, on) {
 
 function renderList() {
   const sorted = [...state.marks].sort((a, b) => a.page - b.page || a.top - b.top || a.left - b.left);
-  const verb = state.pseudonymize ? "ersetzt" : "geschwärzt";
+  const verb = t(state.pseudonymize ? "tail.pseudo" : "tail.redact");
   const hand = sorted.filter((m) => m.kind === "handschrift").length;
-  const unclear = [hand && `${hand} davon unsicher gelesene Handschrift (vorausgewählt): bitte prüfen und bei Bedarf abwählen`,
-    state.data.unmatched && `${state.data.unmatched} Modellfunde ohne Position`,
-    state.data.blank_pages && `${state.data.blank_pages} Seiten ohne erkannten Text`].filter(Boolean);
-  $("review-summary").textContent = `${activeCount()} von ${sorted.length} Stellen werden ${verb}.${unclear.length ? " " + unclear.join(", ") + "." : ""}`;
+  const unclear = [hand && t("sum.hand", { n: hand }),
+    state.data.unmatched && t("sum.model", { n: state.data.unmatched }),
+    state.data.blank_pages && t("sum.blank", { n: state.data.blank_pages })].filter(Boolean);
+  $("review-summary").textContent = `${t("sum.review", { on: activeCount(), total: sorted.length, verb })}${unclear.length ? " " + unclear.join(", ") + "." : ""}`;
   $("review-save").disabled = state.saving;
   const items = sorted.map((m) => {
     const id = `mk-${m.id}`;
@@ -128,9 +139,9 @@ function renderList() {
     box.addEventListener("change", () => toggle(m.id, box.checked));
     const li = el("li", { className: m.on ? "" : "off" }, box,
       el("label", { htmlFor: id, textContent: markName(m) }),
-      el("span", { className: "meta", textContent: `${KIND[m.kind]} · Seite ${m.page + 1}` }));
+      el("span", { className: "meta", textContent: t("mark.meta", { kind: kindName(m.kind), page: m.page + 1 }) }));
     if (m.manual) {
-      const del = el("button", { type: "button", className: "remove", textContent: "Entfernen", title: "Diesen Bereich löschen" });
+      const del = el("button", { type: "button", className: "remove", textContent: t("btn.remove"), title: t("mark.del.row") });
       del.addEventListener("click", (e) => { e.stopPropagation(); removeMark(m.id); });
       li.append(del);
     }
@@ -138,7 +149,7 @@ function renderList() {
     return li;
   });
   $("mark-list").replaceChildren(...(items.length ? items
-    : [el("li", { className: "none", textContent: "Keine Stellen gefunden. Ergänzen Sie Stellen per Klick, Rechteck oder Suche." })]));
+    : [el("li", { className: "none", textContent: t("list.none") })]));
 }
 
 function addManual(rect, text = "") {
@@ -202,7 +213,7 @@ $("search-form").addEventListener("submit", async (e) => {
   state.marks.push(...found.map((m) => ({ ...m, on: true })));
   drawOverlay();
   renderList();
-  $("review-summary").textContent = found.length ? `${found.length} Stellen für „${term}“ ergänzt. ${$("review-summary").textContent}` : `Keine weiteren Treffer für „${term}“.`;
+  $("review-summary").textContent = found.length ? t("term.added", { n: found.length, term }) + $("review-summary").textContent : t("term.none", { term });
   if (found.length) $("search-term").value = "";
 });
 
@@ -210,8 +221,8 @@ $("review-save").addEventListener("click", async () => {
   if (!state || state.saving) return;
   state.saving = true;
   $("review-save").disabled = true;
-  $("review-save").textContent = "Wird gespeichert …";
+  $("review-save").textContent = t("review.saving");
   const marks = state.marks.filter((m) => m.on).map(({ on, ...m }) => m);
   try { await state.onSave(marks); closeReview(); }
-  catch (error) { if (state) { state.saving = false; $("review-save").disabled = false; $("review-summary").textContent = `Speichern fehlgeschlagen: ${error}`; } }
+  catch (error) { if (state) { state.saving = false; $("review-save").disabled = false; $("review-summary").textContent = t("save.failed", { error }); } }
 });

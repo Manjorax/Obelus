@@ -4,6 +4,7 @@
 //! keine Dateien, Inhalte oder Nutzerdaten raus, und es wird nichts installiert: Der Hinweis
 //! führt zur Download-Seite.
 use crate::{Cancel, Error, Result};
+use crate::lang::tr;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -100,7 +101,7 @@ pub fn check(current: &str, url: &str) -> Result<Update> {
         .set("Accept", "application/vnd.github+json")
         .timeout(Duration::from_secs(8))
         .call()
-        .map_err(|_| Error::msg("Die Update-Abfrage ist fehlgeschlagen. Bitte prüfen Sie die Internetverbindung."))?;
+        .map_err(|_| Error::msg(tr("Die Update-Abfrage ist fehlgeschlagen. Bitte prüfen Sie die Internetverbindung.", "The update check failed. Please check your internet connection.")))?;
     let body = response.into_string().map_err(|_| Error::msg("Die Update-Abfrage ist fehlgeschlagen."))?;
     let mut update = parse(current, &body)?;
     // Die Notes sind eine Zugabe: Schlägt die Abfrage fehl, bleibt der Hinweis ohne „Was ist neu“.
@@ -119,7 +120,7 @@ pub fn parse_checksum(text: &str) -> Option<String> {
 }
 
 fn fetch(url: &str) -> Result<Box<dyn Read + Send + Sync>> {
-    let broken = || Error::msg("Der Download der neuen Version ist fehlgeschlagen. Bitte versuchen Sie es später oder laden Sie sie von der Download-Seite.");
+    let broken = || Error::msg(tr("Der Download der neuen Version ist fehlgeschlagen. Bitte versuchen Sie es später oder laden Sie sie von der Download-Seite.", "Downloading the new version failed. Please try again later or get it from the download page."));
     Ok(ureq::get(url).set("User-Agent", "Schwest").call().map_err(|_| broken())?.into_reader())
 }
 
@@ -128,8 +129,8 @@ fn fetch(url: &str) -> Result<Box<dyn Read + Send + Sync>> {
 pub fn download_installer(dir: &Path, url: &str, checksum_url: &str, cancel: &Cancel, progress: &mut dyn FnMut(u8)) -> Result<PathBuf> {
     cancel.check()?;
     let mut text = String::new();
-    fetch(checksum_url)?.take(4096).read_to_string(&mut text).map_err(|_| Error::msg("Die Prüfsumme der neuen Version war nicht lesbar."))?;
-    let expected = parse_checksum(&text).ok_or_else(|| Error::msg("Die Prüfsumme der neuen Version war nicht lesbar."))?;
+    fetch(checksum_url)?.take(4096).read_to_string(&mut text).map_err(|_| Error::msg(tr("Die Prüfsumme der neuen Version war nicht lesbar.", "The checksum of the new version could not be read.")))?;
+    let expected = parse_checksum(&text).ok_or_else(|| Error::msg(tr("Die Prüfsumme der neuen Version war nicht lesbar.", "The checksum of the new version could not be read.")))?;
     std::fs::create_dir_all(dir)?;
     let response = ureq::get(url).set("User-Agent", "Schwest").call().map_err(|_| Error::msg("Der Download der neuen Version ist fehlgeschlagen."))?;
     let total: u64 = response.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -145,7 +146,7 @@ pub fn download_installer(dir: &Path, url: &str, checksum_url: &str, cancel: &Ca
         }
         received += n as u64;
         if received > MAX_INSTALLER {
-            return Err(Error::msg("Der Download der neuen Version ist größer als erwartet."));
+            return Err(Error::msg(tr("Der Download der neuen Version ist größer als erwartet.", "The download of the new version is larger than expected.")));
         }
         hasher.update(&buf[..n]);
         part.write_all(&buf[..n])?;
@@ -159,7 +160,7 @@ pub fn download_installer(dir: &Path, url: &str, checksum_url: &str, cancel: &Ca
     }
     let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if received == 0 || digest != expected {
-        return Err(Error::msg("Die Prüfsumme der neuen Version stimmt nicht. Der Download wurde verworfen."));
+        return Err(Error::msg(tr("Die Prüfsumme der neuen Version stimmt nicht. Der Download wurde verworfen.", "The checksum of the new version does not match. The download was discarded.")));
     }
     let target = dir.join(INSTALLER_NAME);
     part.persist(&target).map_err(|e| Error::msg(format!("Installer nicht speicherbar: {e}")))?;

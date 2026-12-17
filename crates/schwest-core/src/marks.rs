@@ -25,34 +25,39 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Wort im Platzhalter, z. B. „Person“ in „Person 1“.
+    /// Wort im Platzhalter, z. B. „Person“ in „Person 1“ (englisch: „Person 1“, „Address 1“ …).
     pub fn label(self) -> &'static str {
-        match self {
-            Kind::Person => "Person",
-            Kind::Adresse => "Adresse",
-            Kind::Datum => "Datum",
-            Kind::Telefon => "Telefon",
-            Kind::Email => "E-Mail",
-            Kind::Bank => "Konto",
-            Kind::Nummer => "Nummer",
-            Kind::Gesundheit => "Gesundheit",
-            Kind::Unterschrift => "Unterschrift",
-            Kind::Handschrift => "Handschrift",
-            Kind::Begriff | Kind::Sonstiges | Kind::Manuell => "Angabe",
-        }
+        self.label_in(crate::lang::is_english())
+    }
+
+    pub fn label_in(self, english: bool) -> &'static str {
+        let (de, en) = match self {
+            Kind::Person => ("Person", "Person"),
+            Kind::Adresse => ("Adresse", "Address"),
+            Kind::Datum => ("Datum", "Date"),
+            Kind::Telefon => ("Telefon", "Phone"),
+            Kind::Email => ("E-Mail", "Email"),
+            Kind::Bank => ("Konto", "Account"),
+            Kind::Nummer => ("Nummer", "Number"),
+            Kind::Gesundheit => ("Gesundheit", "Health"),
+            Kind::Unterschrift => ("Unterschrift", "Signature"),
+            Kind::Handschrift => ("Handschrift", "Handwriting"),
+            Kind::Begriff | Kind::Sonstiges | Kind::Manuell => ("Angabe", "Item"),
+        };
+        crate::lang::pick(english, de, en)
     }
 
     /// Wert aus der Modellantwort (`art`).
     pub fn from_model(art: &str) -> Kind {
         match art.trim().to_lowercase().as_str() {
             "person" | "name" => Kind::Person,
-            "adresse" | "anschrift" => Kind::Adresse,
-            "datum" | "geburtsdatum" => Kind::Datum,
-            "telefon" => Kind::Telefon,
+            "adresse" | "anschrift" | "address" => Kind::Adresse,
+            "datum" | "geburtsdatum" | "date" => Kind::Datum,
+            "telefon" | "phone" => Kind::Telefon,
             "email" | "e-mail" => Kind::Email,
-            "bank" | "konto" | "iban" | "karte" => Kind::Bank,
-            "nummer" | "id" => Kind::Nummer,
-            "gesundheit" => Kind::Gesundheit,
+            "bank" | "konto" | "iban" | "karte" | "account" | "card" => Kind::Bank,
+            "nummer" | "id" | "number" => Kind::Nummer,
+            "gesundheit" | "health" => Kind::Gesundheit,
             _ => Kind::Sonstiges,
         }
     }
@@ -118,6 +123,12 @@ mod tests {
         let a2 = p.label(Kind::Person, &normalize("ANNA MÜLLER,"));
         let mail = p.label(Kind::Email, "x");
         assert_eq!((a.as_str(), b.as_str(), a2.as_str(), mail.as_str()), ("Person 1", "Person 2", "Person 1", "E-Mail 1"));
+    }
+
+    #[test]
+    fn english_labels() {
+        assert_eq!(Kind::Adresse.label_in(true), "Address");
+        assert_eq!(Kind::Adresse.label_in(false), "Adresse");
     }
 
     #[test]

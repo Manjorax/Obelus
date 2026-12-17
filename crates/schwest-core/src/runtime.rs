@@ -1,5 +1,6 @@
 //! Integrierte Erkennung: Gemma 3 4B per mitgeliefertem llama.cpp (llama-server).
 use crate::llm::OpenAiEndpoint;
+use crate::lang::tr;
 use crate::{Cancel, Error, Result};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -48,7 +49,7 @@ pub fn require_terms(dir: &Path) -> Result<()> {
     if model_present(dir) || terms_accepted(dir) {
         Ok(())
     } else {
-        Err(Error::msg("Vor dem Herunterladen des Sprachmodells müssen die Gemma-Nutzungsbedingungen akzeptiert werden."))
+        Err(Error::msg(tr("Vor dem Herunterladen des Sprachmodells müssen die Gemma-Nutzungsbedingungen akzeptiert werden.", "The Gemma terms of use must be accepted before the language model can be downloaded.")))
     }
 }
 
@@ -60,7 +61,7 @@ pub fn ensure_model(dir: &Path, url: &str, size: u64, sha256: &str, cancel: &Can
     if target.metadata().map(|m| m.len() == size).unwrap_or(false) {
         return Ok(target);
     }
-    let broken = || Error::msg("Der Gemma-Download wurde unterbrochen. Prüfe Internetverbindung und Speicherplatz.");
+    let broken = || Error::msg(tr("Der Gemma-Download wurde unterbrochen. Prüfe Internetverbindung und Speicherplatz.", "The Gemma download was interrupted. Please check your internet connection and free disk space."));
     let response = ureq::get(url).call().map_err(|_| broken())?;
     let mut reader = response.into_reader();
     let mut part = tempfile::Builder::new().suffix(".part").tempfile_in(dir)?;
@@ -74,7 +75,7 @@ pub fn ensure_model(dir: &Path, url: &str, size: u64, sha256: &str, cancel: &Can
         }
         received += n as u64;
         if received > size {
-            return Err(Error::msg("Der Gemma-Download ist größer als erwartet."));
+            return Err(Error::msg(tr("Der Gemma-Download ist größer als erwartet.", "The Gemma download is larger than expected.")));
         }
         hasher.update(&buf[..n]);
         part.write_all(&buf[..n])?;
@@ -86,7 +87,7 @@ pub fn ensure_model(dir: &Path, url: &str, size: u64, sha256: &str, cancel: &Can
     }
     let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if received != size || digest != sha256 {
-        return Err(Error::msg("Der Gemma-Download ist unvollständig oder seine Prüfsumme stimmt nicht."));
+        return Err(Error::msg(tr("Der Gemma-Download ist unvollständig oder seine Prüfsumme stimmt nicht.", "The Gemma download is incomplete or its checksum does not match.")));
     }
     part.persist(&target).map_err(|e| Error::msg(format!("Modell nicht speicherbar: {e}")))?;
     Ok(target)

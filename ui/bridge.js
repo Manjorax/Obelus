@@ -40,6 +40,7 @@ const sample = [
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const mock = {
+  set_language: async () => {},
   default_output_dir: async () => "C:\\Users\\Sie\\Schwest-Export",
   pick_pdfs: async () => sample,
   pick_folder_pdfs: async () => sample,
@@ -64,7 +65,7 @@ const mock = {
         emit({ kind: "page", path: file, page, total: item.pages });
         await wait(300);
       }
-      if (i === 2) { emit({ kind: "error", path: file, message: "Die PDF ist passwortgeschützt und wurde übersprungen." }); continue; }
+      if (i === 2) { emit({ kind: "error", path: file, message: "The PDF is password-protected and was skipped." }); continue; }
       const marks = demo.marks.length + i;
       emit(job.review
         ? { kind: "analyzed", path: file, areas: marks, unmatched: i, blank_pages: 0 }
