@@ -1,0 +1,38 @@
+name: Handschriftmodell
+
+# Erzeugt das optionale Handschriftmodell (TrOCR klein, ONNX int8) und veröffentlicht es als Release `hand-model-1`.
+# Einmal von Hand starten: Actions > Handschriftmodell > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Abhängigkeiten (nur zum Erzeugen)
+        run: pip install torch transformers onnx onnxruntime sentencepiece
+      - name: Modell erzeugen
+        run: python scripts/export_hand_model.py --out hand
+      - name: Packen
+        run: |
+          cd hand
+          zip ../hand-model-1.zip encoder.onnx decoder.onnx vocab.txt LICENSE-hand-model.txt
+          cd ..
+          sha256sum hand-model-1.zip | cut -d' ' -f1 > hand-model-1.zip.sha256
+          cat hand-model-1.zip.sha256
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete hand-model-1 --yes --cleanup-tag || true
+          gh release create hand-model-1 hand-model-1.zip hand-model-1.zip.sha256 \
+            --title "Handschrift-Modell 1 (TrOCR klein, ONNX int8)" \
+            --notes "Optionales Handschriftmodell für Schwest (ocr/hand). EpsilonGreedy/TrOCR_small_german_handwritten (AFL-3.0), abgeleitet von microsoft/trocr-small-handwritten (MIT), in ONNX umgewandelt und auf int8 quantisiert (scripts/export_hand_model.py). Prüfsumme in hand-model-1.zip.sha256."
