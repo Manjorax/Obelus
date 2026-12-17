@@ -3,7 +3,10 @@
 //! Es wird nur die öffentliche Release-Angabe von GitHub abgefragt (`/releases/latest`). Dabei gehen
 //! keine Dateien, Inhalte oder Nutzerdaten raus, und es wird nichts installiert: Der Hinweis
 //! führt zur Download-Seite.
-use crate::{Error, Result};
+use crate::{Cancel, Error, Result};
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const LATEST_URL: &str = "https://api.github.com/repos/Manjorax/Schwest/releases/latest";
@@ -16,7 +19,14 @@ pub struct Update {
     pub latest: String,
     pub newer: bool,
     pub page: String,
+    /// Direkter Download des Installers samt Prüfsumme, falls das Release beides enthält.
+    pub installer: Option<(String, String)>,
 }
+
+/// Name des Installers im Release; daneben liegt `<Name>.sha256`.
+pub const INSTALLER_NAME: &str = "Schwest-Setup.exe";
+/// Obergrenze für den Download, damit eine falsche Antwort nicht die Platte füllt.
+const MAX_INSTALLER: u64 = 400 * 1024 * 1024;
 
 /// Zerlegt „v1.2.3“ oder „1.2.3-beta“ in Zahlen. Fehlende Teile zählen als 0.
 fn parts(version: &str) -> Option<[u64; 3]> {
@@ -45,7 +55,11 @@ pub fn parse(current: &str, body: &str) -> Result<Update> {
     let json: serde_json::Value = serde_json::from_str(body).map_err(|_| Error::msg("Die Antwort der Update-Abfrage war unlesbar."))?;
     let tag = json["tag_name"].as_str().ok_or_else(|| Error::msg("Die Antwort der Update-Abfrage enthielt keine Version."))?;
     let page = json["html_url"].as_str().filter(|u| u.starts_with(PAGE_PREFIX)).unwrap_or("https://github.com/Manjorax/Schwest/releases/latest");
-    Ok(Update { current: current.into(), latest: tag.trim_start_matches(['v', 'V']).into(), newer: is_newer(current, tag), page: page.into() })
+    let asset = |name: &str| {
+        json["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).filter(|u| u.starts_with(PAGE_PREFIX)).map(str::to_string)
+    };
+    let installer = asset(INSTALLER_NAME).zip(asset(&format!("{INSTALLER_NAME}.sha256")));
+    Ok(Update { current: current.into(), latest: tag.trim_start_matches(['v', 'V']).into(), newer: is_newer(current, tag), page: page.into(), installer })
 }
 
 pub fn check(current: &str, url: &str) -> Result<Update> {
@@ -57,6 +71,60 @@ pub fn check(current: &str, url: &str) -> Result<Update> {
         .map_err(|_| Error::msg("Die Update-Abfrage ist fehlgeschlagen. Bitte prüfen Sie die Internetverbindung."))?;
     let body = response.into_string().map_err(|_| Error::msg("Die Update-Abfrage ist fehlgeschlagen."))?;
     parse(current, &body)
+}
+
+/// Liest die Prüfsumme aus einer `.sha256`-Datei („<hex>  Dateiname“).
+pub fn parse_checksum(text: &str) -> Option<String> {
+    let word = text.split_whitespace().next()?.to_ascii_lowercase();
+    (word.len() == 64 && word.bytes().all(|b| b.is_ascii_hexdigit())).then_some(word)
+}
+
+fn fetch(url: &str) -> Result<Box<dyn Read + Send + Sync>> {
+    let broken = || Error::msg("Der Download der neuen Version ist fehlgeschlagen. Bitte versuchen Sie es später oder laden Sie sie von der Download-Seite.");
+    Ok(ureq::get(url).set("User-Agent", "Schwest").call().map_err(|_| broken())?.into_reader())
+}
+
+/// Lädt den Installer in `dir`, prüft die SHA-256-Summe aus `checksum_url` und gibt den Pfad zurück.
+/// Bei abweichender Summe wird nichts behalten.
+pub fn download_installer(dir: &Path, url: &str, checksum_url: &str, cancel: &Cancel, progress: &mut dyn FnMut(u8)) -> Result<PathBuf> {
+    cancel.check()?;
+    let mut text = String::new();
+    fetch(checksum_url)?.take(4096).read_to_string(&mut text).map_err(|_| Error::msg("Die Prüfsumme der neuen Version war nicht lesbar."))?;
+    let expected = parse_checksum(&text).ok_or_else(|| Error::msg("Die Prüfsumme der neuen Version war nicht lesbar."))?;
+    std::fs::create_dir_all(dir)?;
+    let response = ureq::get(url).set("User-Agent", "Schwest").call().map_err(|_| Error::msg("Der Download der neuen Version ist fehlgeschlagen."))?;
+    let total: u64 = response.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut reader = response.into_reader();
+    let mut part = tempfile::Builder::new().prefix("schwest-update").suffix(".part").tempfile_in(dir)?;
+    let (mut hasher, mut received, mut last) = (Sha256::new(), 0u64, 255u8);
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        cancel.check()?;
+        let n = reader.read(&mut buf).map_err(|_| Error::msg("Der Download der neuen Version wurde unterbrochen."))?;
+        if n == 0 {
+            break;
+        }
+        received += n as u64;
+        if received > MAX_INSTALLER {
+            return Err(Error::msg("Der Download der neuen Version ist größer als erwartet."));
+        }
+        hasher.update(&buf[..n]);
+        part.write_all(&buf[..n])?;
+        if total > 0 {
+            let percent = (received * 100 / total).min(100) as u8;
+            if percent != last {
+                progress(percent);
+                last = percent;
+            }
+        }
+    }
+    let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if received == 0 || digest != expected {
+        return Err(Error::msg("Die Prüfsumme der neuen Version stimmt nicht. Der Download wurde verworfen."));
+    }
+    let target = dir.join(INSTALLER_NAME);
+    part.persist(&target).map_err(|e| Error::msg(format!("Installer nicht speicherbar: {e}")))?;
+    Ok(target)
 }
 
 #[cfg(test)]
@@ -83,5 +151,62 @@ mod tests {
         assert!(parse("0.1.0", foreign).unwrap().page.starts_with(PAGE_PREFIX));
         assert!(parse("0.1.0", "{}").is_err());
         assert!(parse("0.1.0", "kein json").is_err());
+    }
+
+    fn serve(routes: Vec<(&'static str, Vec<u8>)>) -> String {
+        use std::net::{Ipv4Addr, TcpListener};
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for _ in 0..routes.len() {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut request = [0u8; 2048];
+                    let n = stream.read(&mut request).unwrap_or(0);
+                    let head = String::from_utf8_lossy(&request[..n]).to_string();
+                    let body = routes.iter().find(|(p, _)| head.starts_with(&format!("GET {p} "))).map(|(_, b)| b.clone()).unwrap_or_default();
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = stream.write_all(&body);
+                }
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    fn hex(data: &[u8]) -> String {
+        Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn download_is_verified() {
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let base = serve(vec![("/a.exe", data.clone()), ("/a.sha256", format!("{}  Schwest-Setup.exe\n", hex(&data)).into_bytes())]);
+        let dir = tempfile::tempdir().unwrap();
+        let mut last = 0;
+        let path = download_installer(dir.path(), &format!("{base}/a.exe"), &format!("{base}/a.sha256"), &Cancel::default(), &mut |p| last = p).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), data);
+        assert_eq!(last, 100);
+    }
+
+    #[test]
+    fn wrong_checksum_keeps_nothing() {
+        let data = vec![7u8; 5000];
+        let base = serve(vec![("/a.exe", data), ("/a.sha256", format!("{}\n", "0".repeat(64)).into_bytes())]);
+        let dir = tempfile::tempdir().unwrap();
+        assert!(download_installer(dir.path(), &format!("{base}/a.exe"), &format!("{base}/a.sha256"), &Cancel::default(), &mut |_| {}).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn checksum_file_and_assets() {
+        assert_eq!(parse_checksum(&format!("{}  x.exe\n", "AB".repeat(32))), Some("ab".repeat(32)));
+        assert_eq!(parse_checksum("zu kurz"), None);
+        let body = r#"{"tag_name":"v0.3.0","assets":[
+            {"name":"Schwest-Setup.exe","browser_download_url":"https://github.com/Manjorax/Schwest/releases/download/v0.3.0/Schwest-Setup.exe"},
+            {"name":"Schwest-Setup.exe.sha256","browser_download_url":"https://github.com/Manjorax/Schwest/releases/download/v0.3.0/Schwest-Setup.exe.sha256"}]}"#;
+        assert!(parse("0.1.0", body).unwrap().installer.is_some());
+        let only_exe = r#"{"tag_name":"v0.3.0","assets":[{"name":"Schwest-Setup.exe","browser_download_url":"https://github.com/Manjorax/Schwest/releases/download/v0.3.0/Schwest-Setup.exe"}]}"#;
+        assert!(parse("0.1.0", only_exe).unwrap().installer.is_none());
+        let foreign = r#"{"tag_name":"v0.3.0","assets":[{"name":"Schwest-Setup.exe","browser_download_url":"https://evil.example/Schwest-Setup.exe"},{"name":"Schwest-Setup.exe.sha256","browser_download_url":"https://evil.example/x"}]}"#;
+        assert!(parse("0.1.0", foreign).unwrap().installer.is_none());
     }
 }
