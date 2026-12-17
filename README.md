@@ -45,6 +45,8 @@ _Vorschau der Oberfläche mit Beispieldaten._
 1. [Schwest-Setup.exe herunterladen](https://github.com/Manjorax/Schwest/releases/download/windows/Schwest-Setup.exe).
 2. Installer öffnen. Er richtet Schwest für den aktuellen Benutzer ein, Administratorrechte sind nicht nötig.
 
+**Hinweis zu Windows SmartScreen:** Der Installer ist nicht digital signiert, weil Schwest kein Code-Signing-Zertifikat besitzt. Windows zeigt deshalb beim Start „Der Computer wurde durch Windows geschützt“ an. Das ist bei unsignierten Programmen üblich, bedeutet aber auch, dass Windows die Herkunft nicht bestätigen kann. Laden Sie den Installer nur von dieser Releases-Seite. Wenn Sie ihm vertrauen, wählen Sie **Weitere Informationen** und dann **Trotzdem ausführen**. Den Quelltext und die Bauanleitung finden Sie in diesem Repository.
+
 **Voraussetzungen:** Windows 10 oder 11 (x64). Empfohlen sind 16 GB RAM. Eine dedizierte Grafikkarte wird nicht benötigt.
 
 Schwest bringt alles Nötige mit, auch llama.cpp. Eine Einrichtung oder ein eigener Server ist nicht erforderlich. Beim ersten Stapel fragt Schwest nach der Zustimmung zu den Gemma-Bedingungen und lädt dann einmalig das Standardmodell **Gemma 3 4B IT** (Q4_K_M, etwa 2,5 GB) herunter und prüft die SHA-256-Summe. Dafür werden Internetzugang und freier Speicher benötigt. Das Modell liegt danach unter `%LOCALAPPDATA%\Schwest\Modelle`. Es unterliegt den [Gemma-Nutzungsbedingungen](https://ai.google.dev/gemma/terms).
