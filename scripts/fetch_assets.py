@@ -100,7 +100,11 @@ def ocr():
 
 def hand():
     """Lädt das optionale Handschriftmodell nach ocr/hand (Prüfsumme wird geprüft)."""
-    data = download(HAND_URL, 80_000_000)
+    try:
+        data = download(HAND_URL, 80_000_000)
+    except OSError as error:  # Release noch nicht veröffentlicht oder offline: Schwest läuft auch ohne das Modell
+        print(f"Hinweis: Handschriftmodell nicht geladen ({error}). Schwest läuft ohne; Erzeugen mit scripts/export_hand_model.py.")
+        return
     if hashlib.sha256(data).hexdigest() != HAND_SHA256:
         raise SystemExit("Prüfsumme des Handschriftmodells stimmt nicht.")
     target = RES / "ocr" / "hand"
