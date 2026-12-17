@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Installer als Release "windows" veröffentlichen
+        description: Installer als Release (Tag v<Version>) veröffentlichen
         type: boolean
         default: false
   pull_request:
@@ -70,7 +70,11 @@ jobs:
           $built = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
           $file = Join-Path $env:RUNNER_TEMP 'Schwest-Setup.exe'
           Copy-Item $built $file
-          gh release view windows *> $null
-          if ($LASTEXITCODE -eq 0) { gh release upload windows $file --clobber }
-          else { gh release create windows $file --target $env:GITHUB_SHA --latest --title 'Schwest für Windows' --notes 'Windows-Installer (x64). Alles Nötige ist enthalten, das Sprachmodell wird beim ersten Start einmalig geladen.' }
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $tag $file --clobber }
+          else { gh release create $tag $file --target $env:GITHUB_SHA --latest --title "Schwest $version" --notes "Windows-Installer (x64). Alles Nötige ist enthalten, das Sprachmodell wird beim ersten Start einmalig geladen." }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Das Handschrift-Modell ist ein reiner Daten-Anhang und nie das neueste Release.
+          gh release edit hand-model-1 --prerelease --latest=false

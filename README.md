@@ -11,7 +11,7 @@
 ![Plattform: Windows 10/11 x64](https://img.shields.io/badge/Plattform-Windows%2010%2F11%20x64-0078D4)
 ![Verarbeitung: lokal](https://img.shields.io/badge/Verarbeitung-lokal-2ea44f)
 
-[**⬇ Schwest herunterladen (Windows)**](https://github.com/Manjorax/Schwest/releases/download/windows/Schwest-Setup.exe)
+[**⬇ Schwest herunterladen (Windows)**](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe)
 
 </div>
 
@@ -42,7 +42,7 @@ _Vorschau der Oberfläche mit Beispieldaten._
 
 ## Installation
 
-1. [Schwest-Setup.exe herunterladen](https://github.com/Manjorax/Schwest/releases/download/windows/Schwest-Setup.exe).
+1. [Schwest-Setup.exe herunterladen](https://github.com/Manjorax/Schwest/releases/latest/download/Schwest-Setup.exe).
 2. Installer öffnen. Er richtet Schwest für den aktuellen Benutzer ein, Administratorrechte sind nicht nötig.
 
 **Hinweis zu Windows SmartScreen:** Der Installer ist nicht digital signiert, weil Schwest kein Code-Signing-Zertifikat besitzt. Windows zeigt deshalb beim Start „Der Computer wurde durch Windows geschützt“ an. Das ist bei unsignierten Programmen üblich, bedeutet aber auch, dass Windows die Herkunft nicht bestätigen kann. Laden Sie den Installer nur von dieser Releases-Seite. Wenn Sie ihm vertrauen, wählen Sie **Weitere Informationen** und dann **Trotzdem ausführen**. Den Quelltext und die Bauanleitung finden Sie in diesem Repository.
