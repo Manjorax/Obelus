@@ -5,16 +5,31 @@ All notable changes to Obelus are documented here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Added
+- Pixel leak test in the test suite: synthetic scan pages (12 pt, 6 to 7 pt, rotated, noisy, at the page edge) are redacted, the output PDF is rendered, every ink pixel of every secret must be black, and the output is read again with OCR.
 - Every file now shows a warning when a reliable "everything found" cannot be assumed: the language model was not involved in some text sections (only the fixed rules applied), pages without recognizable text (text recognition uncertain), or uncertain spots. The warning stays visible after saving.
-
-### Security
-- Each release now lists the installer's SHA-256 checksum in its notes and carries a GitHub build attestation (provenance), verifiable with `gh attestation verify`. This is not a code signature.
-- The key that protects the local language-model server is now generated with the operating system's cryptographic random source on all platforms. Previously Windows used a fallback derived from the clock and process id.
 
 ### Changed
 - Result files now get a neutral name by default (`Obelus_geschwaerzt_001.pdf`, `Obelus_pseudonymisiert_001.pdf`), because the original file name can itself reveal confidential details such as a name or a diagnosis. A new setting keeps the original name; it warns about the risk in the settings and after saving.
 - Documentation and license notices no longer mention the earlier OCR library (ocrs); they now name PaddleOCR, which Obelus actually uses.
 - The changelog is now bilingual: `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German). Release notes contain both languages, English first. "What's new" in the app shows the notes in the interface language; older releases without a language split are shown unchanged.
+
+### Fixed
+- Redaction boxes were too tight at the end of a line: in an embedded image, the last digit of "Tel: 0151 9876543" could stay visible. Boxes now reserve about one character width at the start and end of each OCR line, and the padding around a redaction grows with the text height (at least 4 px).
+- A crash in the reading-order sort of recognised text lines on some pages with many tilted lines.
+
+### Added
+- Pixel leak test in the test suite: synthetic scan pages (12 pt, 6 to 7 pt, rotated, noisy, at the page edge) are redacted, the output PDF is rendered, every ink pixel of every secret must be black, and the output is read again with OCR.
+- English and more formats in the fixed rules: UK and US street addresses with postcodes, dates with month names ("14 March 1985", "March 14, 1985"), US Social Security and UK National Insurance numbers, NHS and driver licence labels, North American phone numbers, vehicle registrations after a label such as "Kennzeichen" or "registration", English titles ("Ms Kowalczyk") and the name after a closing phrase ("Kind regards"). IBANs, phone numbers, dates and addresses that wrap onto the next line are now covered whole.
+- Free-prose test corpus (German and English, scanner and photo simulation) and a pixel-based evaluation (`scripts/eval/make_corpus_free.py`, `eval_pixels`); results and limits are in `docs/TESTS.md`.
+
+### Changed
+- The changelog is now bilingual: `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German). Release notes contain both languages, English first. "What's new" in the app shows the notes in the interface language; older releases without a language split are shown unchanged.
+- Findings of the language model that are relative dates ("end of the month"), English durations ("14 days") or amounts with a pound or dollar sign are dropped.
+- The README states honestly how well English documents are covered.
+
+### Security
+- Each release now lists the installer's SHA-256 checksum in its notes and carries a GitHub build attestation (provenance), verifiable with `gh attestation verify`. This is not a code signature.
+- The key that protects the local language-model server is now generated with the operating system's cryptographic random source on all platforms. Previously Windows used a fallback derived from the clock and process id.
 
 ## [0.1.9] - 2026-12-17
 

@@ -48,9 +48,34 @@ fn patterns() -> &'static [Regex] {
                 r"(?-i:(?:(?<=\n)|(?<=^)|(?<=, )|(?<=,)|(?<=: ))[ \t]*(?:D-)?(?!00)\d{5}[ \t]+(?!(?:Euro|EUR|Stück|Stk|Mitarbeiter|Personen|Teilnehmer|Tage|Jahre|Seiten|Meter|Kilometer|Gramm|Prozent|Einwohner|Zeichen|Wörter|Mal|Cent)\b)",
                 r"[A-ZÄÖÜÀ-ÖØ-Þ][a-zà-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.-]+(?:[ \t]+(?:am|an der|im|ob der|in)[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.-]+|[ \t]+[A-ZÄÖÜÀ-ÖØ-Þ][a-zà-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.-]+)?)"
             )),
+            // North American phone numbers: "(415) 555-0132", "415-555-0132", "+1 415 555 0132".
+            re(r"(?<![\w-])(?:\+1[ .-]?)?(?:\(\d{3}\)[ ]?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])"),
+            // English dates with month names: "14 March 1985", "March 14, 1985".
+            re(concat!(
+                r"(?-i:(?<![\w])(?:\d{1,2}(?:st|nd|rd|th)?[ \t]+(?:January|February|March|April|May|June|July|August|September|October|November|December|Sept?)\.?,?[ \t]+(?:19|20)\d{2}|",
+                r"(?:January|February|March|April|May|June|July|August|September|October|November|December|Sept?)\.?[ \t]+\d{1,2}(?:st|nd|rd|th)?,?[ \t]+(?:19|20)\d{2})(?!\d))"
+            )),
+            // US Social Security number ("123-45-6789").
+            re(r"(?<![\w-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])"),
+            // UK National Insurance number ("QQ 12 34 56 C").
+            re(r"(?<!\w)(?!BG|GB|NK|KN|TN|NT|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z][ ]?\d{2}[ ]?\d{2}[ ]?\d{2}[ ]?[A-D](?!\w)"),
+            // Street address with number, street word and optional town and postcode (UK, US): "22 Baker Street, London NW1 6XE".
+            re(&format!(
+                r"(?-i:(?<![\w-])\d{{1,5}}[A-Za-z]?[ \t]+(?:\p{{Lu}}[\p{{L}}'.-]*[ \t]+){{0,3}}(?:{street_word})\b\.?(?:,?[ \t]+\p{{Lu}}[\p{{L}}.'-]+(?:[ \t]+\p{{Lu}}[\p{{L}}.'-]+)?(?:,[ \t]*[A-Z]{{2}})?[ \t]+(?:{uk_post}|\d{{5}}(?:-\d{{4}})?)|,?[ \t]+(?:{uk_post}))?)",
+                street_word = EN_STREET_WORDS,
+                uk_post = UK_POSTCODE
+            )),
+            // Number, one street word, comma, town and postcode ("3 Kingsway, Manchester M1 4BT").
+            re(&format!(
+                r"(?-i:(?<![\w-])\d{{1,5}}[A-Za-z]?[ \t]+\p{{Lu}}[\p{{L}}'.-]+,[ \t]*(?:\p{{Lu}}[\p{{L}}.'-]+[ \t]+){{1,2}}(?:{uk_post}))",
+                uk_post = UK_POSTCODE
+            )),
         ]
     })
 }
+
+const EN_STREET_WORDS: &str = r"Street|St|Road|Rd|Lane|Ln|Avenue|Ave|Close|Way|Gardens|Drive|Dr|Court|Ct|Boulevard|Blvd|Place|Pl|Crescent|Terrace|Square|Hill|Grove|Row|Park|Parkway|Highway|Hwy|Circle|Mews|Walk|Rise";
+const UK_POSTCODE: &str = r"[A-Z]{1,2}\d[A-Z\d]?[ ]?\d[A-Z]{2}";
 
 fn id_label() -> &'static Regex {
     static CELL: OnceLock<Regex> = OnceLock::new();
@@ -60,15 +85,28 @@ fn id_label() -> &'static Regex {
             r"(?:steuer|patienten|personen|kunden|personal|mitarbeiter|mitglieds?|teilnehmer|benutzer)[ -]*id",
             r"(?:[ -]*(?:nummer|nr\.?))?|",
             r"(?:registrierungs?|registrier|reg\.?|register|identifikations|identitäts|(?:personal|kinder)?ausweis|reisepass|dokumenten?|führerschein|konto|",
-            r"pass|versicherungs|sozialversicherungs|steuer|patienten|kunden|personal|mitarbeiter|",
+            r"pass|versicherungs|versicherten|rentenversicherungs|krankenversicherten|sozialversicherungs|steuer|patienten|kunden|personal|mitarbeiter|",
             r"mitglieds?|teilnehmer|matrikel|verfahrens|vorgangs|referenz|fall)[ .-]*(?:nummer|nr\.?)|",
             r"id(?:[ -]*(?:nummer|nr\.?|number|no\.?))?|aktenzeichen|(?:ihr|unser|mein|dein)[ ]+(?:zeichen|az)|geschäftszeichen|gz\.?|az\.?|",
+            r"national[ ]insurance(?:[ ]number)?|nhs(?:[ ]number)?|ssn|social[ ]security(?:[ ]number)?|driver.?s[ ]licen[cs]e(?:[ ]number)?|",
             r"(?:registration|identification|passport|document|tax[ -]+id|patient|customer|employee|",
             r"membership|reference|case)[ -]+(?:id|number|no\.?))",
             r"(?![\w-])[ \t]*(?:[:=#–—-][ \t]*|(?:lautet|ist)[ \t]+)?",
             r"(?:\n[ \t]*)?",
             r"(?P<value>(?:[A-Z]{1,8}[ \t]+)?(?=[A-Z0-9._/-]*\d)[A-Z0-9]+",
             r"(?:[./_-][A-Z0-9]+)*(?:[ \t]+(?:\d{2,}|(?-i:[A-Z])[ \t]?\d{2,})){0,5})(?![\w-])",
+        ))
+    })
+}
+
+/// Vehicle registration after a label ("Kennzeichen F-AB 1234", "registration AB12 CDE").
+fn plate_label() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        re(concat!(
+            r"(?i)(?<![\w-])(?:(?:amtliche[s]?[ ])?kennzeichen|kfz(?:-kennzeichen)?|(?:licen[cs]e|number|registration)[ ]plate|registration(?:[ ]number)?|plate[ ]number|reg\.?[ ]no\.?)",
+            r"(?![\w-])[ \t]*(?:[:=#–—-][ \t]*|(?:lautet|ist|is|of|der|von)[ \t]+)*",
+            r"(?P<value>(?-i:[A-ZÄÖÜ]{1,3}[- ][A-Z]{1,2}[ ]?\d{1,4}[EH]?|[A-Z]{2}\d{2}[ ]?[A-Z]{3}|(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,8}))(?![\w-])",
         ))
     })
 }
@@ -89,7 +127,8 @@ fn name_rules() -> &'static [Regex] {
                 concat!(
                     r"(?i:(?<![\w-])(?:vor|nach|familien|zu)?name|patient(?:in)?|antragsteller(?:/in|in)?|mieter(?:/in|in)?|vermieter(?:/in|in)?|",
                     r"kunde|kundin|(?:rechnungs|liefer)?empfänger(?:/in|in)?|absender(?:/in|in)?|ansprechpartner(?:/in|in)?|kontaktperson|versicherungsnehmer(?:/in|in)?|",
-                    r"vertreten[ ]durch|geschäftsführer(?:/in|in)?|inhaber(?:/in|in)?|arbeitnehmer(?:/in|in)?|ehepartner(?:/in|in)?|unterzeichner(?:/in|in)?)",
+                    r"vertreten[ ]durch|geschäftsführer(?:/in|in)?|inhaber(?:/in|in)?|arbeitnehmer(?:/in|in)?|ehepartner(?:/in|in)?|unterzeichner(?:/in|in)?|",
+                    r"(?:full|first|last|given|family)[ ]name|surname|applicant|tenant|landlord|recipient|sender|customer|client|employee|insured|witness|contact[ ]person|account[ ]holder)",
                     r"(?![\w-])[ \t]*:[ \t]*(?:\n[ \t]*)?(?P<value>(?-i:(?:(?:Herrn?|Frau)[ \t]+)?{title}{name}))"
                 ),
                 title = title,
@@ -103,6 +142,13 @@ fn name_rules() -> &'static [Regex] {
             )),
             // Eigene Zeile nur mit einem Namen, darunter folgt die Anschrift (Briefkopf, Empfängerfeld).
             re(&format!(r"(?-i:^[ \t]*(?P<value>{name})[ \t]*\n[ \t]*{street})", name = name, street = STREET_START)),
+            // English titles: "Dear Ms Kowalczyk", "Mr Brennan".
+            re(&format!(r"(?-i:(?<![\w-])(?<!Herr )(?<!Herrn )(?<!Frau )(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof)\.?[ \t]+(?P<value>{name}))", name = name)),
+            // Signature: the line after a closing phrase ("Mit freundlichen Grüßen" or "Kind regards").
+            re(&format!(
+                r"(?i:^[ \t]*(?:mit[ ]freundlichen[ ]grüßen|freundliche[ ]grüße|viele[ ]grüße|beste[ ]grüße|herzliche[ ]grüße|kind[ ]regards|best[ ]regards|warm[ ]regards|best[ ]wishes|yours[ ](?:sincerely|faithfully)|sincerely|regards|cheers)[ \t,!]*\n[ \t]*)(?P<value>(?-i:{name}(?:[ \t]+\p{{Lu}}\.)?(?:[ \t]+{name})?))[ \t]*$",
+                name = name
+            )),
         ]
     })
 }
@@ -190,7 +236,7 @@ pub struct Found {
 
 fn phone_label() -> &'static Regex {
     static CELL: OnceLock<Regex> = OnceLock::new();
-    CELL.get_or_init(|| re(r"(?i)(?:tel(?:efon)?|fon|mobil(?:funk)?|handy|fax|phone|mobile|rufnummer|hotline|durchwahl|erreichbar|anrufen|call)\b[^\n]{0,25}$"))
+    CELL.get_or_init(|| re(r"(?i)(?:tel(?:efon)?|fon|mobil(?:funk)?|handy|fax|phone|mobile|rufnummer|hotline|durchwahl|erreichbar|anrufen|call|reach(?:ed)?|contact|rückruf|erreichen|unter[ ]der[ ]nummer|(?:on|under)[ ](?:the[ ])?number)\b[^\n]{0,25}$"))
 }
 
 fn other_label() -> &'static Regex {
@@ -256,6 +302,9 @@ fn plausible_phone(text: &str, lo: usize, hi: usize) -> bool {
     if !has_sep {
         return (digits.starts_with("015") || digits.starts_with("016") || digits.starts_with("017")) && (10..=11).contains(&digits.len());
     }
+    if value.starts_with('(') {
+        return digits.len() >= 10;
+    }
     // Mit Trennern: Vorwahl-Ziffernblock (3 bis 6 Ziffern) muss vorn stehen, keine Datums-/Zahlenreihe.
     let area = value.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("").len();
     !value.contains(['.', ',']) && (3..=6).contains(&area) && !value.starts_with("000")
@@ -271,7 +320,7 @@ pub fn find_hits(
     let text = &index.text;
     // Regeln stehen vor Modellfunden: bei Überschneidung zählt die erste Art.
     let mut spans: Vec<(usize, usize, Kind)> = Vec::new();
-    let kinds = [Kind::Email, Kind::Bank, Kind::Telefon, Kind::Datum, Kind::Datum, Kind::Bank, Kind::Adresse, Kind::Datum, Kind::Nummer, Kind::Bank, Kind::Adresse];
+    let kinds = [Kind::Email, Kind::Bank, Kind::Telefon, Kind::Datum, Kind::Datum, Kind::Bank, Kind::Adresse, Kind::Datum, Kind::Nummer, Kind::Bank, Kind::Adresse, Kind::Telefon, Kind::Datum, Kind::Nummer, Kind::Nummer, Kind::Adresse, Kind::Adresse];
     for (i, (p, kind)) in patterns().iter().zip(kinds).enumerate() {
         let two_digit_year = i == 7;
         if i < LINE_PATTERNS_FROM {
@@ -280,11 +329,23 @@ pub fn find_hits(
             // Anschriften stehen innerhalb einer Zeile. Zeilenweise suchen hält die Laufzeit linear
             // (auf Text über etwa 64 KB bricht die Regex-Engine mit Unicode-Klassen sonst stark ein).
             let mut offset = 0;
-            for line in text.split('\n') {
+            let mut rows = text.split('\n').peekable();
+            while let Some(line) = rows.next() {
                 if line.len() <= 4000 {
+                    // A value that wraps onto the next line (IBAN, phone number, address) is matched on the line
+                    // plus a short prefix of the next one; only matches that start in this line count.
+                    let wraps = matches!(i, 1..=5 | 11..=16);
+                    let hay = match rows.peek() {
+                        Some(next) if wraps && !next.is_empty() => {
+                            let cut = (0..=next.len().min(48)).rev().find(|&i| next.is_char_boundary(i)).unwrap_or(0);
+                            format!("{line} {}", &next[..cut])
+                        }
+                        _ => line.to_string(),
+                    };
                     spans.extend(
-                        p.find_iter(line)
+                        p.find_iter(&hay)
                             .flatten()
+                            .filter(|m| m.start() < line.len())
                             .map(|m| (offset + m.start(), offset + m.end(), kind))
                             .filter(|&(lo, hi, k)| match k {
                                 Kind::Telefon => plausible_phone(text, lo, hi),
@@ -305,6 +366,7 @@ pub fn find_hits(
             end = text[offset..end].rfind('\n').map(|i| offset + i + 1).unwrap_or_else(|| (end..text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len()));
         }
         let block = &text[offset..end];
+        spans.extend(plate_label().captures_iter(block).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Nummer)));
         spans.extend(id_label().captures_iter(block).flatten().filter_map(|c| c.name("value")).map(|m| (offset + m.start(), offset + m.end(), Kind::Nummer)));
         offset = end;
     }
@@ -325,6 +387,7 @@ pub fn find_hits(
                 let join = match i {
                     0 => line.trim_end().ends_with(':'),
                     3 => line.len() <= 80 && !line.contains(|c: char| c.is_ascii_digit()),
+                    5 => line.len() <= 60,
                     _ => false,
                 };
                 spans.extend(
@@ -736,5 +799,51 @@ Steuer-ID 51032798549\n";
         let mut sizes = vec![];
         let _ = find_hits(&lines, &mut |c| { sizes.push(c.chars().count()); Ok(vec![]) }, &[], &Cancel::default()).unwrap();
         assert!(sizes.iter().all(|&s| s <= 800), "{sizes:?}");
+    }
+
+    fn texts(rows: &[&[&str]]) -> Vec<String> {
+        let lines: Vec<_> = rows.iter().enumerate().map(|(r, w)| {
+            w.iter().enumerate().map(|(i, t)| Segment { text: t.to_string(), rect: Rect { left: i as f32 * 50.0, top: r as f32 * 12.0, right: i as f32 * 50.0 + 40.0, bottom: r as f32 * 12.0 + 10.0 } }).collect()
+        }).collect();
+        find_hits(&lines, &mut |_| Ok(vec![]), &[], &Cancel::default()).unwrap().hits.into_iter().map(|h| h.text).collect()
+    }
+
+    #[test]
+    fn english_formats_are_found() {
+        assert!(texts(&[&["at", "22", "Baker", "Street,", "London", "NW1", "6XE", "today"]]).contains(&"22 Baker Street, London NW1 6XE".to_string()));
+        assert!(texts(&[&["3", "Kingsway,", "Manchester", "M1", "4BT"]]).iter().any(|t| t == "3 Kingsway, Manchester M1 4BT"));
+        assert!(texts(&[&["1450", "Maple", "Avenue,", "Springfield,", "IL", "62704"]]).iter().any(|t| t == "1450 Maple Avenue, Springfield, IL 62704"));
+        assert!(texts(&[&["born", "March", "14,", "1985"]]).iter().any(|t| t == "March 14, 1985"));
+        assert!(texts(&[&["born", "14", "March", "1985"]]).iter().any(|t| t == "14 March 1985"));
+        assert!(texts(&[&["SSN", "078-05-1120"]]).iter().any(|t| t == "078-05-1120"));
+        assert!(texts(&[&["call", "on", "(415)", "555-0132"]]).iter().any(|t| t == "(415) 555-0132"));
+        assert!(texts(&[&["NI", "number", "AB", "12", "34", "56", "C"]]).iter().any(|t| t == "AB 12 34 56 C"));
+        assert!(texts(&[&["Dear", "Ms", "Kowalczyk,"]]).iter().any(|t| t == "Kowalczyk"));
+        assert!(texts(&[&["Kind", "regards"], &["Hamza", "R.", "Kowalczyk"]]).iter().any(|t| t == "Hamza R. Kowalczyk"));
+    }
+
+    #[test]
+    fn vehicle_registrations_need_a_label() {
+        assert!(texts(&[&["Kennzeichen", "F-LV", "4962", "stand"]]).iter().any(|t| t == "F-LV 4962"));
+        assert!(texts(&[&["the", "registration", "EJ58", "DYK", "was"]]).iter().any(|t| t == "EJ58 DYK"));
+        assert!(texts(&[&["nach", "DIN", "EN", "1234", "und", "Raum", "B", "204"]]).is_empty());
+    }
+
+    #[test]
+    fn values_that_wrap_onto_the_next_line_are_found_whole() {
+        let t = texts(&[&["Konto", "DE74", "0681", "2415", "8683", "4497"], &["86", "monatlich"]]);
+        assert!(t.iter().any(|x| x == "DE74 0681 2415 8683 4497 86"), "{t:?}");
+        let t = texts(&[&["rufen", "Sie", "an:", "+49", "40"], &["4318092", "zurück"]]);
+        assert!(t.iter().any(|x| x == "+49 40 4318092"), "{t:?}");
+        // A town on the next line is not swallowed by the postcode rule.
+        let t = texts(&[&["30449", "Hannover"], &["Gehaltsmitteilung"]]);
+        assert!(t.iter().all(|x| !x.contains("Gehaltsmitteilung")), "{t:?}");
+    }
+
+    #[test]
+    fn plain_numbers_and_codes_stay_untouched_in_english_text() {
+        for words in [vec!["Item", "48-2210-B", "costs", "$19.99"], vec!["version", "2.4.1", "at", "2:30", "pm"], vec!["room", "B", "204", "section", "12(3)"], vec!["order", "600-555-0141"]] {
+            assert!(texts(&[&words]).is_empty(), "{words:?}");
+        }
     }
 }
